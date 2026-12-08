@@ -9,11 +9,15 @@ import yaml
 
 COMPOSE_NAMES = ["docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"]
 MCP_NAMES = ["mcp.json", ".mcp.json", "mcp-config.json"]
-DATASTORE_IMAGES = ("postgres", "mysql", "mariadb", "mongo", "redis", "elasticsearch",
-                    "clickhouse", "minio", "cassandra", "neo4j", "rabbitmq")
+DATASTORE_REPOS = {
+    "postgres", "postgresql", "mysql", "mariadb", "mongo", "mongodb",
+    "redis", "valkey", "elasticsearch", "opensearch", "clickhouse",
+    "minio", "cassandra", "neo4j", "rabbitmq",
+}
 SECRET_NAME = re.compile(r"(PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|PRIVATE_KEY|ACCESS_KEY|_KEY$)", re.I)
 WRITE_HINT = re.compile(r"(WRITE|ADMIN|ROOT|OWNER|SUPERUSER)", re.I)
 WRITE_USER = re.compile(r"(write|admin|root|owner|super)", re.I)
+CREDS_IN_VALUE = re.compile(r"(?i)(password|passwd|pwd)\s*=")
 
 
 def find_file(root: Path, names):
@@ -39,17 +43,28 @@ def normalize_env(env) -> dict:
 
 
 def load_compose(path: Path) -> dict:
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise ValueError(f"{path.name}: invalid YAML ({exc.__class__.__name__})") from exc
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        raise ValueError(f"{path.name}: top level must be a mapping")
     services = data.get("services") or {}
+    if not isinstance(services, dict):
+        raise ValueError(f"{path.name}: 'services' must be a mapping")
     out = {}
     for name, svc in services.items():
-        svc = svc or {}
+        if not isinstance(svc, dict):
+            raise ValueError(f"{path.name}: service '{name}' must be a mapping")
         depends = svc.get("depends_on") or []
         if isinstance(depends, dict):
             depends = list(depends.keys())
         out[name] = {
             "image": str(svc.get("image") or ""),
-            "ports": [str(p) for p in (svc.get("ports") or [])],
+            "container_name": str(svc.get("container_name") or ""),
+            "ports": list(svc.get("ports") or []),
             "env": normalize_env(svc.get("environment")),
             "depends_on": list(depends),
             "networks": list(svc.get("networks") or []),
@@ -61,10 +76,15 @@ def load_compose(path: Path) -> dict:
 
 def load_mcp(path: Path) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{path.name}: top level must be an object")
     servers = data.get("mcpServers") or data.get("servers") or {}
+    if not isinstance(servers, dict):
+        raise ValueError(f"{path.name}: 'mcpServers' must be an object")
     out = {}
     for name, cfg in servers.items():
-        cfg = cfg or {}
+        if not isinstance(cfg, dict):
+            raise ValueError(f"{path.name}: server '{name}' must be an object")
         out[name] = {
             "command": str(cfg.get("command") or ""),
             "args": [str(a) for a in (cfg.get("args") or [])],
@@ -84,8 +104,11 @@ def _host_of(value: str):
 
 
 def _is_secret(name: str, value: str = "") -> bool:
-    """A secret is a credential-shaped env name, or a URL with userinfo."""
+    """A secret is a credential-shaped env name, a URL with userinfo,
+    or a DSN carrying an inline password."""
     if SECRET_NAME.search(name):
+        return True
+    if value and CREDS_IN_VALUE.search(value):
         return True
     try:
         parts = urlsplit(value)
@@ -108,8 +131,46 @@ def _secret_scope(name: str, values) -> str:
 
 
 def _node_type(name: str, service: dict) -> str:
-    image = service["image"].split(":")[0].lower()
-    return "datastore" if image.startswith(DATASTORE_IMAGES) else "service"
+    image = service["image"].split("@")[0]
+    repo = image.rsplit("/", 1)[-1].split(":")[0].lower()
+    return "datastore" if repo in DATASTORE_REPOS else "service"
+
+
+def port_bindings(ports) -> list:
+    """Normalize short and long compose port syntax into host_ip/published."""
+    out = []
+    for entry in ports:
+        if isinstance(entry, dict):
+            out.append({
+                "host_ip": str(entry.get("host_ip") or ""),
+                "published": entry.get("published"),
+                "raw": str(entry),
+            })
+            continue
+        spec = str(entry).split("/")[0]
+        host_ip = ""
+        if spec.startswith("["):
+            end = spec.find("]")
+            host_ip = spec[1:end]
+            rest = spec[end + 1:].lstrip(":")
+            parts = rest.split(":") if rest else []
+        else:
+            parts = spec.split(":")
+            if len(parts) == 3:
+                host_ip, parts = parts[0], parts[1:]
+        out.append({"host_ip": host_ip,
+                    "published": parts[0] if parts else None,
+                    "raw": str(entry)})
+    return out
+
+
+def is_exposed(binding: dict) -> bool:
+    if binding.get("published") in (None, ""):
+        return False
+    host_ip = (binding.get("host_ip") or "").lower()
+    if host_ip in ("", "0.0.0.0", "::"):
+        return True
+    return not (host_ip.startswith("127.") or host_ip in ("localhost", "::1"))
 
 
 def build_model(root) -> dict:
@@ -130,12 +191,17 @@ def build_model(root) -> dict:
             return
         nodes.append({"id": node_id, "type": node_type, "label": label, "meta": meta or {}})
 
-    def add_edge(src, dst, edge_type, label=""):
+    def add_edge(src, dst, edge_type, label="", scope=None, host=None):
         key = (src, dst, edge_type)
         if src == dst or key in seen_edges:
             return
         seen_edges.add(key)
-        edges.append({"from": src, "to": dst, "type": edge_type, "label": label})
+        edge = {"from": src, "to": dst, "type": edge_type, "label": label}
+        if scope:
+            edge["scope"] = scope
+        if host:
+            edge["host"] = host
+        edges.append(edge)
 
     service_ids = {}
     for name, svc in services.items():
@@ -158,25 +224,26 @@ def build_model(root) -> dict:
             "tools": [t.get("name") for t in agent["tools"] if isinstance(t, dict)],
         })
 
-    secret_values = {}
+    host_map = {}
     for name, svc in services.items():
-        for env_name, value in svc["env"].items():
-            if _is_secret(env_name, value):
-                secret_values.setdefault(env_name, []).append(value)
+        host_map[name] = service_ids[name]
+        if svc.get("container_name"):
+            host_map[svc["container_name"]] = service_ids[name]
 
     def link_env(holder_id, env, source_label):
         for env_name, value in env.items():
+            host = _host_of(value)
             if _is_secret(env_name, value):
                 secret_id = f"secret:{env_name}"
-                scope = _secret_scope(env_name, secret_values.get(env_name, [value]))
+                scope = _secret_scope(env_name, [value])
                 add_node(secret_id, "secret", env_name, {"scope": scope})
-                add_edge(holder_id, secret_id, "credential", f"{source_label}.{env_name}")
+                add_edge(holder_id, secret_id, "credential", f"{source_label}.{env_name}",
+                         scope=scope, host=host)
                 if scope == "write":
                     assets.append({"id": secret_id, "value": "high",
                                    "reason": "write-scoped credential"})
-            host = _host_of(value)
-            if host and host in service_ids:
-                add_edge(holder_id, service_ids[host], "network", f"{source_label}.{env_name}")
+            if host and host in host_map:
+                add_edge(holder_id, host_map[host], "network", f"{source_label}.{env_name}")
 
     for name, svc in services.items():
         link_env(service_ids[name], svc["env"], f"services.{name}.environment")
@@ -194,6 +261,15 @@ def build_model(root) -> dict:
                     add_edge(agent_ids[name], service_ids[target], "tool_call",
                              f"tool {tool.get('name', '?')}")
 
+    # A shared secret is as strong as its weakest holder; the node keeps the max
+    # only for asset valuation. Rule evaluation reads the per-edge scope.
+    for node in nodes:
+        if node["type"] != "secret":
+            continue
+        scopes = {edge.get("scope") for edge in edges
+                  if edge["to"] == node["id"] and edge["type"] == "credential"}
+        node["meta"]["scope"] = "write" if "write" in scopes else "read"
+
     if not services:
         warnings.append("no docker-compose services found")
     if not agents:
@@ -206,6 +282,7 @@ def build_model(root) -> dict:
         "nodes": nodes,
         "edges": edges,
         "assets": _dedupe_assets(assets),
+        "hosts": host_map,
         "warnings": warnings,
         "files": {"compose": str(compose_path) if compose_path else None,
                   "mcp": str(mcp_path) if mcp_path else None},

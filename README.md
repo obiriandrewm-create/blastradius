@@ -55,12 +55,12 @@ Outputs land in `out/`:
 
 | Rule | Detects | Severity |
 |---|---|---|
-| BR-001 | An agent can reach a data store (high when the path is write-capable) | high / medium |
-| BR-002 | A write-scoped credential is reachable from an agent | critical |
+| BR-001 | An agent can reach a data store (high when a write tool targets it) | high / medium |
+| BR-002 | A write-scoped credential exists in the config | critical |
 | BR-003 | A data store publishes a port on all interfaces | high |
 | BR-004 | An agent holds a secret in its own environment | medium |
 | BR-005 | A tool is declared with write/admin permission | critical |
-| BR-006 | A remote MCP server has no auth header configured | high |
+| BR-006 | A remote MCP server has no auth credential configured | high |
 
 ## In CI
 
@@ -81,7 +81,7 @@ findings. Static analysis only; deterministic output; no network calls.
 ## Development
 
 ```bash
-python -m pytest -q     # 8 tests
+python -m pytest -q     # 44 tests
 ```
 
 See [ROADMAP.md](ROADMAP.md) for the next milestones.

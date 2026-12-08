@@ -56,7 +56,8 @@ def test_compose_only_produces_warning_not_crash(tmp_path):
     model = build_model(write(tmp_path, COMPOSE_LIST_ENV))
     assert model["agents"] == {}
     assert any("no MCP" in w for w in model["warnings"])
-    assert evaluate(model) == []
+    rules = {f["rule"] for f in evaluate(model)}
+    assert "BR-001" not in rules and "BR-006" not in rules
 
 
 def test_remote_mcp_without_auth_is_flagged(tmp_path):

@@ -44,15 +44,3 @@ def reachable(model, src):
             seen[nxt] = dist + 1
             queue.append((nxt, dist + 1))
     return seen
-
-
-def agent_paths(model):
-    """Shortest path from every agent to every high-value asset."""
-    paths = []
-    agents = [n for n in model["nodes"] if n["type"] == "agent"]
-    for agent in agents:
-        for asset in model["assets"]:
-            path = shortest_path(model, agent["id"], asset["id"])
-            if path:
-                paths.append({"agent": agent["id"], "asset": asset["id"], "path": path})
-    return paths

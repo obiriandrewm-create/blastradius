@@ -38,6 +38,8 @@ def cmd_scan(args):
         print(f"BlastRadius {__version__} — {root}")
         print(f"  nodes {len(model['nodes'])}  edges {len(model['edges'])}  findings {len(findings)}")
         print(f"  critical {counts['critical']}  high {counts['high']}  medium {counts['medium']}  low {counts['low']}")
+        for warning in model["warnings"]:
+            print(f"  warning: {warning}")
         for finding in findings[:10]:
             print(f"  [{finding['severity']}] {finding['rule']} {finding['title']}")
         print(f"  wrote {out / 'findings.json'}, {out / 'report.md'}, {out / 'graph.json'}")

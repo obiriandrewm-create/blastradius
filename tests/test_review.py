@@ -1,14 +1,10 @@
-"""Independent adversarial tests for BlastRadius 0.1.0 (review/zeus).
+"""Independent adversarial tests for BlastRadius (review/zeus).
 
 Each test encodes the behaviour a user would reasonably expect from the README
-and rule table. Tests that currently FAIL against the shipped code are marked
-`xfail(strict=True)` with the BUG id from REVIEW.md, so:
+and rule table. The BUG ids are from REVIEW.md; the original file used strict
+xfail markers, which were removed once the fixes landed.
 
-    python -m pytest tests/test_review.py -q -rx     # suite stays green, reasons visible
-    python -m pytest tests/test_review.py -q --runxfail  # show the real failures
-
-`strict=True` means a fixed bug turns into an XPASS failure: flip the marker to a
-plain test when the fix lands. Nothing here modifies the author's tests.
+    python -m pytest tests/test_review.py -q
 """
 
 import json
@@ -50,9 +46,6 @@ def run_cli(*args):
 
 # ---------------------------------------------------------------- a. images
 
-@pytest.mark.xfail(strict=True, reason="BUG-1 (blocker): parse.py:111 splits the image on ':' "
-                                       "and prefix-matches, so registry-prefixed images are "
-                                       "never classified as datastores")
 @pytest.mark.parametrize("image", ["bitnami/postgresql:16", "docker.io/library/postgres:16",
                                    "registry.example.com:5000/postgres:16"])
 def test_registry_prefixed_image_is_a_datastore(tmp_path, image):
@@ -67,9 +60,6 @@ def test_registry_prefixed_image_is_a_datastore(tmp_path, image):
     assert "BR-003" in rules(findings)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG-1 (blocker): the same prefix match classifies "
-                                       "look-alike images (mongo-express, redis-commander) as "
-                                       "datastores and raises a spurious high BR-003")
 @pytest.mark.parametrize("image", ["mongo-express:1", "redis-commander:latest"])
 def test_lookalike_image_is_not_a_datastore(tmp_path, image):
     compose = f"""\
@@ -113,9 +103,6 @@ def test_url_with_userinfo_becomes_a_secret_node(tmp_path):
     assert ("service:api", "datastore:db", "network") in edges
 
 
-@pytest.mark.xfail(strict=True, reason="BUG-10 (minor): _is_secret only understands "
-                                       "userinfo URLs and secret-shaped names; JDBC and "
-                                       "keyword/value DSNs carrying a password are invisible")
 @pytest.mark.parametrize("value", [
     "jdbc:postgresql://db:5432/app?user=app&password=s3cret",
     "host=db port=5432 user=app password=s3cret dbname=app",
@@ -133,9 +120,6 @@ def test_credential_in_jdbc_or_dsn_value_is_detected(tmp_path, value):
 
 # ----------------------------------------------------------------- c. scope
 
-@pytest.mark.xfail(strict=True, reason="BUG-2 (major): parse.py:165/171 folds every value of a "
-                                       "secret name into one global scope, so a read-only holder "
-                                       "inherits 'write' and draws a critical BR-002")
 def test_credential_scope_is_per_holder(tmp_path):
     compose = """\
     services:
@@ -211,9 +195,6 @@ def test_loopback_port_is_not_flagged(tmp_path):
     assert "BR-003" not in rules(findings)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG-4 (major): BR-003 string-matches the raw port "
-                                       "string, so an IPv6 loopback bind is reported as "
-                                       "'all interfaces'")
 def test_ipv6_loopback_port_is_not_flagged(tmp_path):
     model, findings = scan(write_project(tmp_path, """\
     services:
@@ -224,10 +205,6 @@ def test_ipv6_loopback_port_is_not_flagged(tmp_path):
     assert "BR-003" not in rules(findings)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG-4 (major): long-form port mappings are stringified "
-                                       "into a dict repr, so host_ip: 127.0.0.1 is flagged and "
-                                       "a mapping without 'published' (no host port at all) is "
-                                       "flagged too")
 def test_longform_port_mapping_is_parsed(tmp_path):
     model, findings = scan(write_project(tmp_path, """\
     services:
@@ -251,9 +228,6 @@ def test_compose_without_services_is_clean(tmp_path):
     assert findings == []
 
 
-@pytest.mark.xfail(strict=True, reason="BUG-5 (major): yaml.YAMLError and non-dict compose "
-                                       "shapes escape the CLI's except tuple, so 'bad input' "
-                                       "exits 1 with a traceback instead of the documented 2")
 @pytest.mark.parametrize("compose", [
     "services:\n\tagent: x\n",              # ScannerError (tab)
     "services:\n  - name\n",                 # AttributeError: list.items
@@ -276,9 +250,6 @@ def test_remote_mcp_with_authorization_env_is_silent(tmp_path):
     assert "BR-006" not in rules(findings)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG-3 (major): BR-006 treats any env NAME containing "
-                                       "AUTH / ending in KEY (or an empty AUTHORIZATION value) as "
-                                       "proof of auth, so the finding is trivially suppressed")
 @pytest.mark.parametrize("env", [
     {"MONKEY": "banana"},
     {"AUTHORIZATION": ""},
@@ -296,10 +267,6 @@ def test_auth_heuristic_cannot_be_spoofed_by_env_name(tmp_path, env):
 
 # --------------------------------------------------------- hostname resolution
 
-@pytest.mark.xfail(strict=True, reason="BUG-6 (major): parse.py:178 resolves an env hostname "
-                                       "only against the compose service key, so container_name "
-                                       "and network aliases (and ${VAR} interpolation) hide a "
-                                       "real agent -> datastore edge")
 def test_container_name_alias_is_reachable(tmp_path):
     compose = """\
     services:
@@ -317,9 +284,6 @@ def test_container_name_alias_is_reachable(tmp_path):
 
 # ------------------------------------------------------------- BR-001 accuracy
 
-@pytest.mark.xfail(strict=True, reason="BUG-7 (major): rules.py:40 escalates BR-001 to high if "
-                                       "*any* reachable secret is write-scoped, even when it has "
-                                       "nothing to do with the datastore")
 def test_br001_escalation_needs_a_datastore_scoped_credential(tmp_path):
     compose = """\
     services:
@@ -336,9 +300,6 @@ def test_br001_escalation_needs_a_datastore_scoped_credential(tmp_path):
     assert br1["severity"] == "medium", "read-only tool on db reported as write access"
 
 
-@pytest.mark.xfail(strict=True, reason="BUG-8 (minor): rules.py:76 hardcodes evidence "
-                                       "'mcp: servers.<name>.env' for BR-001 even when the agent "
-                                       "declares no env; BR-002 fixed this, BR-001 did not")
 def test_br001_evidence_names_a_real_key(tmp_path):
     mcp = {"mcpServers": {"bot": {
         "command": "python",
@@ -361,9 +322,6 @@ def test_exit_codes_follow_fail_on(tmp_path):
     assert run_cli("scan", safe, "--out", str(tmp_path / "o3"), "--fail-on", "none", "--quiet") == 0
 
 
-@pytest.mark.xfail(strict=True, reason="BUG-9 (minor): model['warnings'] is written to the "
-                                       "report files but never printed by the CLI, so a scan "
-                                       "that parsed zero services looks like a clean pass")
 def test_cli_surfaces_zero_service_warning(tmp_path, capsys):
     project = write_project(tmp_path, "version: '3.8'\n")
     run_cli("scan", str(project), "--out", str(tmp_path / "out"))
