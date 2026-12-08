@@ -90,11 +90,13 @@ def evaluate(model):
                 continue
             path = shortest_path(model, agent["id"], secret_id) or [agent["id"], secret_id]
             holders = _holder_of(model, secret_id)
+            labels = [e.get("label", "") for e in model["edges"]
+                      if e["to"] == secret_id and e["type"] == "credential" and e.get("label")]
             findings.append(_finding(
                 "BR-002",
                 f"Write credential {secret_id.split(':', 1)[1]} reachable by {agent['label']}",
                 "critical",
-                [f"mcp: servers.{agent['label']}.env", f"credential holder: {', '.join(holders)}"],
+                [f"config: {label}" for label in labels] or [f"credential holder: {', '.join(holders)}"],
                 path,
                 "A prompt injection in the agent inherits a write-scoped credential; the attacker can modify or delete production data.",
                 "Issue a read-only credential for the agent and rotate the write key.",
