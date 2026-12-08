@@ -65,6 +65,8 @@ Outputs land in `out/`:
 | BR-004 | An agent holds a secret in its own environment | medium |
 | BR-005 | A tool is declared with write/admin permission | critical |
 | BR-006 | A remote MCP server has no auth credential configured | high |
+| BR-007 | A service on the agent's path uses host networking | high |
+| BR-008 | A privileged container sits on the agent's path | high |
 
 ## Use as a GitHub Action
 
@@ -116,7 +118,7 @@ findings. Static analysis only; deterministic output; no network calls.
 ## Development
 
 ```bash
-python -m pytest -q     # 90 tests
+python -m pytest -q     # 94 tests
 ```
 
 See [ROADMAP.md](ROADMAP.md) for the next milestones.

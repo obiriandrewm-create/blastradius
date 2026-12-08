@@ -88,10 +88,14 @@ def load_compose(path: Path) -> dict:
             raise ValueError(
                 f"{path.name}: service '{name}'.environment must be a mapping or a list"
             )
+        network_mode = svc.get("network_mode")
+        if network_mode is not None and not isinstance(network_mode, str):
+            raise ValueError(f"{path.name}: service '{name}'.network_mode must be a string")
 
         out[name] = {
             "image": str(svc.get("image") or ""),
             "container_name": str(svc.get("container_name") or ""),
+            "network_mode": str(network_mode or ""),
             "ports": ports,
             "env": normalize_env(env_raw),
             "depends_on": depends,
@@ -258,7 +262,7 @@ def build_model(root) -> dict:
         service_ids[name] = node_id
         add_node(node_id, ntype, name, {
             "image": svc["image"], "ports": svc["ports"],
-            "privileged": svc["privileged"],
+            "privileged": svc["privileged"], "network_mode": svc["network_mode"],
         })
         if ntype == "datastore":
             assets.append({"id": node_id, "value": "high", "reason": f"data store ({svc['image']})"})

@@ -26,6 +26,12 @@ RULE_INFO = {
     "BR-006": ("Unauthenticated remote MCP server",
                "A remote MCP server is configured without an auth credential.",
                "T1133"),
+    "BR-007": ("Host networking on an agent path",
+               "A service reachable by the agent uses host networking, removing the compose network boundary.",
+               "T1041"),
+    "BR-008": ("Privileged container on an agent path",
+               "A privileged container is reachable by the agent and can escape to the host.",
+               "T1611"),
 }
 
 LEVELS = {"critical": "error", "high": "error", "medium": "warning", "low": "note"}

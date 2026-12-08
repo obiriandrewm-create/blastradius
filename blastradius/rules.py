@@ -196,5 +196,45 @@ def evaluate(model):
                 "T1133",
             ))
 
+    # BR-007: host networking on the agent's path removes the network boundary
+    for agent in agents:
+        reached = reached_by[agent["id"]]
+        for node in model["nodes"]:
+            if node["type"] not in ("service", "datastore") or node["id"] not in reached:
+                continue
+            if (node.get("meta") or {}).get("network_mode") != "host":
+                continue
+            path = shortest_path(model, agent["id"], node["id"]) or [agent["id"], node["id"]]
+            findings.append(_finding(
+                "BR-007",
+                f"{node['label']} uses host networking on {agent['label']}'s path",
+                "high",
+                [f"compose: services.{node['label']}.network_mode=host"],
+                path,
+                "Host networking removes the compose network boundary, so this service shares the host's interfaces and can reach any network the host can.",
+                "Use a dedicated bridge network and route egress through a proxy with an allowlist.",
+                "T1041",
+            ))
+
+    # BR-008: a privileged container sits on the agent's path
+    for agent in agents:
+        reached = reached_by[agent["id"]]
+        for node in model["nodes"]:
+            if node["type"] not in ("service", "datastore") or node["id"] not in reached:
+                continue
+            if not (node.get("meta") or {}).get("privileged"):
+                continue
+            path = shortest_path(model, agent["id"], node["id"]) or [agent["id"], node["id"]]
+            findings.append(_finding(
+                "BR-008",
+                f"{node['label']} runs privileged on {agent['label']}'s path",
+                "high",
+                [f"compose: services.{node['label']}.privileged=true"],
+                path,
+                "A privileged container can access host devices and escape the container boundary, turning a tool compromise into host compromise.",
+                "Drop privileged; add cap_drop: [ALL] and grant only the capabilities the service needs.",
+                "T1611",
+            ))
+
     findings.sort(key=lambda f: (-SEVERITY_RANK[f["severity"]], f["rule"], f["title"]))
     return findings

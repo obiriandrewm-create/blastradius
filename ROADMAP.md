@@ -27,8 +27,8 @@ Small, shippable milestones. Each line is sized to be one issue and one commit.
 
 ## v0.4 — more rules
 
-- [ ] BR-007: agent has egress to the public internet
-- [ ] BR-008: privileged container on the path
+- [x] BR-007: agent has egress to the public internet
+- [x] BR-008: privileged container on the path
 - [ ] BR-009: secret mounted as a volume
 - [ ] BR-010: tool allowlist bypass (confused deputy)
 
