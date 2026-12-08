@@ -49,7 +49,7 @@ def cmd_scan(args):
         counts[finding["severity"]] += 1
 
     if not args.quiet:
-        print(f"BlastRadius {__version__} — {root}")
+        print(f"BlastRadius {__version__} - {root}")
         print(f"  nodes {len(model['nodes'])}  edges {len(model['edges'])}  findings {len(findings)}")
         print(f"  critical {counts['critical']}  high {counts['high']}  medium {counts['medium']}  low {counts['low']}")
         if args.baseline:

@@ -68,7 +68,7 @@ def to_table(findings) -> str:
     rows = [("SEVERITY", "RULE", "FINDING", "PATH")]
     for finding in findings:
         rows.append((finding["severity"], finding["rule"], finding["title"],
-                     " → ".join(finding["path"])))
+                     " -> ".join(finding["path"])))
     widths = [min(max(len(row[i]) for row in rows), limit)
               for i, limit in enumerate((9, 7, 64, 64))]
     lines = []

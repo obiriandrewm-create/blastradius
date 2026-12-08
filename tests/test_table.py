@@ -23,7 +23,7 @@ def test_table_has_headers_and_rows(tmp_path):
     table = to_table(findings)
     assert "SEVERITY" in table and "RULE" in table and "FINDING" in table
     assert "BR-002" in table
-    assert "→" in table
+    assert "->" in table
     assert "\n" in table
 
 
