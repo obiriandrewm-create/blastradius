@@ -1,0 +1,41 @@
+name: Action self-test
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Safe fixture must pass
+        uses: ./
+        with:
+          path: fixtures/safe
+          fail-on: high
+
+      - name: Vulnerable fixture must fail the gate
+        id: vuln
+        continue-on-error: true
+        uses: ./
+        with:
+          path: fixtures/vulnerable
+          fail-on: high
+
+      - name: Assert the vulnerable scan failed
+        if: steps.vuln.outcome != 'failure'
+        run: |
+          echo "expected the vulnerable fixture to fail --fail-on high"
+          exit 1
+
+      - name: SARIF output exists
+        run: test -s out/results.sarif
+
+      - name: Upload SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: out/results.sarif

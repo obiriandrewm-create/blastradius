@@ -63,6 +63,26 @@ Outputs land in `out/`:
 | BR-005 | A tool is declared with write/admin permission | critical |
 | BR-006 | A remote MCP server has no auth credential configured | high |
 
+## Use as a GitHub Action
+
+```yaml
+permissions:
+  security-events: write
+steps:
+  - uses: actions/checkout@v4
+  - uses: obiriandrewm-create/blastradius@v0.3.0
+    with:
+      path: .
+      fail-on: high
+  - if: always()
+    uses: github/codeql-action/upload-sarif@v3
+    with:
+      sarif_file: out/results.sarif
+```
+
+Inputs: `path` (default `.`), `out` (default `out`), `fail-on` (default `high`),
+`python-version` (default `3.12`). Output: `sarif-file`.
+
 ## In CI
 
 ```yaml
@@ -93,7 +113,7 @@ findings. Static analysis only; deterministic output; no network calls.
 ## Development
 
 ```bash
-python -m pytest -q     # 76 tests
+python -m pytest -q     # 80 tests
 ```
 
 See [ROADMAP.md](ROADMAP.md) for the next milestones.
