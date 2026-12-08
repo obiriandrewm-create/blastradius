@@ -31,6 +31,14 @@ def _nodes(model, node_type):
     return [n for n in model["nodes"] if n["type"] == node_type]
 
 
+def _evidence_for(node, field, value):
+    source = (node.get("meta") or {}).get("source") or {}
+    if source:
+        return (f"{source.get('file', 'manifest')}: {source.get('kind', 'resource')} "
+                f"{node['label']}.{field}={value}")
+    return f"compose: services.{node['label']}.{field}={value}"
+
+
 def _write_targets(model, agent_id):
     """Node ids the agent can write to through a declared tool."""
     name = agent_id.split(":", 1)[-1]
@@ -85,7 +93,7 @@ def evaluate(model):
                     if edge["from"] == src and edge["to"] == dst and edge.get("label"):
                         labels.append(edge["label"])
             evidence = [f"config: {label}" for label in dict.fromkeys(labels)]
-            evidence.append(f"compose: services.{ds['label']}.image={ds['meta'].get('image', '')}")
+            evidence.append(_evidence_for(ds, "image", ds["meta"].get("image", "")))
             if len(evidence) == 1:
                 evidence.insert(0, f"path: {' -> '.join(path)}")
             findings.append(_finding(
@@ -143,9 +151,9 @@ def evaluate(model):
                 "BR-003",
                 f"{ds['label']} publishes a port on all interfaces",
                 "high",
-                [f"compose: services.{ds['label']}.ports={binding['raw']}"],
+                [_evidence_for(ds, "ports", binding["raw"])],
                 [ds["id"]],
-                "The data store is reachable from outside the compose network, so it is potentially internet-facing.",
+                "The data store is reachable from outside its network boundary, so it is potentially internet-facing.",
                 "Bind the port to 127.0.0.1 or remove the mapping; use an internal network.",
                 "T1190",
             ))
@@ -222,11 +230,11 @@ def evaluate(model):
                 "BR-007",
                 f"{node['label']} uses host networking on {agent['label']}'s path",
                 "high",
-                [f"compose: services.{node['label']}.network_mode=host"],
+                [_evidence_for(node, "network_mode", "host")],
                 path,
                 "Host networking removes the compose network boundary, so this service shares the host's interfaces and can reach any network the host can.",
                 "Use a dedicated bridge network and route egress through a proxy with an allowlist.",
-                "T1041",
+                "T1021",
             ))
 
     # BR-008: a privileged container sits on the agent's path
@@ -242,7 +250,7 @@ def evaluate(model):
                 "BR-008",
                 f"{node['label']} runs privileged on {agent['label']}'s path",
                 "high",
-                [f"compose: services.{node['label']}.privileged=true"],
+                [_evidence_for(node, "privileged", "true")],
                 path,
                 "A privileged container can access host devices and escape the container boundary, turning a tool compromise into host compromise.",
                 "Drop privileged; add cap_drop: [ALL] and grant only the capabilities the service needs.",

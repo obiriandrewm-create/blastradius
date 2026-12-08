@@ -67,3 +67,25 @@ review's recommendation. The default `--fail-on high` still fails on both.
 ```bash
 python -m pytest -q          # 71 passed
 ```
+
+## Review #3 fixes (0.7.0)
+
+All findings in [REVIEW-3.md](REVIEW-3.md) are addressed; `tests/test_review3.py` now
+runs as plain tests.
+
+| ID | Sev | Fix | Test |
+|---|---|---|---|
+| R3-1 | blocker | Kubernetes `containerPort` no longer counts as a published port; only `hostPort` (with `hostIP`) is published, and `externalIPs` marks a Service exposed. | `test_r3_container_port_is_not_a_published_port`, `test_r3_loopback_host_port_is_not_all_interfaces`, `test_r3_all_interface_host_port_is_reported_with_its_evidence`, `test_r3_external_ips_service_is_exposed` |
+| R3-2 | major | Every mapping/list the parser touches is validated; malformed manifests raise `ValueError`, CLI exits 2 without a traceback. | `test_r3_invalid_manifest_shapes_exit_2` |
+| R3-3 | major | Service names are recorded as aliases to their selected workload, so `pg-svc` in an agent URL resolves to the Deployment. | `test_r3_service_dns_name_reaches_its_workload` |
+| R3-4 | major | Non-default namespaces qualify workload/Service/Secret keys (default stays bare); duplicate names no longer collapse. | `test_r3_same_name_in_two_namespaces_keeps_both` |
+| R3-5 | major | `initContainers` count for the privileged check and for env/secret refs. | `test_r3_privileged_init_container_is_reported` |
+| R3-6 | major | Kubernetes manifests are always loaded; compose wins on name collisions with a warning. | `test_r3_manifests_are_not_ignored_beside_a_compose_file` |
+| R3-7 | major | Manifest discovery recurses with a skip list (`.git`, `node_modules`, `.venv`, `out`, …). | `test_r3_nested_manifest_directory_is_scanned` |
+| R3-8 | minor | Nodes carry their source file/kind; evidence and SARIF artifact URIs use it instead of compose syntax. | `test_r3_sarif_artifact_names_the_finding_file` |
+| R3-9 | minor | Print stylesheet unclips the graph (`overflow: visible`, fluid SVG). | print-media check |
+| R3-10 | minor | HTML header prints a cwd-relative input path, never the absolute user path. | relative-path check |
+| R3-11 | minor | BR-007 re-mapped to T1021 Remote Services; BR-003 rule description covers the Service case. | `test_r3_sarif_catalog_covers_every_emitted_rule` |
+| R3-12 | nit | Unsupported kinds warn once; `hostNetwork` must be boolean `true`; long labels get an ellipsis. | review probes |
+| R3-13 | nit | README sample output, action tag/description, and test counts refreshed. | — |
+

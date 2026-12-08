@@ -102,7 +102,7 @@ spec:
     rules = sarif["runs"][0]["tool"]["driver"]["rules"]
     by_id = {rule["id"]: rule for rule in rules}
     assert {"BR-007", "BR-008"} <= set(by_id)
-    assert by_id["BR-007"]["properties"]["mitre"] == "T1041"
+    assert by_id["BR-007"]["properties"]["mitre"] == "T1021"
     assert by_id["BR-008"]["properties"]["mitre"] == "T1611"
     assert by_id["BR-008"]["helpUri"].endswith("/T1611/")
     for result in sarif["runs"][0]["results"]:
@@ -315,7 +315,6 @@ def test_r3_html_scales_to_a_large_graph(tmp_path):
 # ------------------------------------------------------- open findings (xfail)
 
 
-@pytest.mark.xfail(strict=True, reason="R3-1: containerPort is not a published host port")
 def test_r3_container_port_is_not_a_published_port(tmp_path):
     root = write(tmp_path / "cp", {"app.yaml": """apiVersion: apps/v1
 kind: Deployment
@@ -331,7 +330,6 @@ spec:
     assert "BR-003" not in rules_of(findings_of(root))
 
 
-@pytest.mark.xfail(strict=True, reason="R3-1: a loopback hostPort is reported as all-interfaces")
 def test_r3_loopback_host_port_is_not_all_interfaces(tmp_path):
     root = write(tmp_path / "lb", {"app.yaml": """apiVersion: apps/v1
 kind: Deployment
@@ -347,7 +345,6 @@ spec:
     assert "BR-003" not in rules_of(findings_of(root))
 
 
-@pytest.mark.xfail(strict=True, reason="R3-1: hostPort evidence is never emitted for k8s")
 def test_r3_all_interface_host_port_is_reported_with_its_evidence(tmp_path):
     root = write(tmp_path / "hp", {"app.yaml": """apiVersion: apps/v1
 kind: Deployment
@@ -365,7 +362,6 @@ spec:
     assert "hostPort" in " ".join(br003[0]["evidence"])
 
 
-@pytest.mark.xfail(strict=True, reason="R3-1: Service externalIPs are not modelled")
 def test_r3_external_ips_service_is_exposed(tmp_path):
     root = write(tmp_path / "eip", {"app.yaml": DS.format(name="pg", ns="default", app="pg")
                                     + """---
@@ -381,7 +377,6 @@ spec:
     assert "BR-003" in rules_of(findings_of(root))
 
 
-@pytest.mark.xfail(strict=True, reason="R3-2: invalid manifest shapes crash instead of exit 2")
 @pytest.mark.parametrize("manifest", [
     'apiVersion: v1\nkind: Service\nmetadata: "oops"\n',
     """apiVersion: apps/v1
@@ -441,7 +436,6 @@ def test_r3_invalid_manifest_shapes_exit_2(tmp_path, capsys, manifest):
     assert captured.err.startswith("error:")
 
 
-@pytest.mark.xfail(strict=True, reason="R3-3: Service DNS names never resolve to workloads")
 def test_r3_service_dns_name_reaches_its_workload(tmp_path):
     root = write(tmp_path / "svc", {"app.yaml": DS.format(name="pg-db", ns="default", app="pg")
                                     + """---
@@ -456,7 +450,6 @@ spec:
     assert "BR-001" in rules_of(findings_of(root))
 
 
-@pytest.mark.xfail(strict=True, reason="R3-4: namespaced objects collide on the bare name")
 def test_r3_same_name_in_two_namespaces_keeps_both(tmp_path):
     root = write(tmp_path / "ns", {"app.yaml": DS.format(name="pg", ns="prod", app="prod-pg")
                                    + "---\n" + DS.format(name="pg", ns="dev", app="dev-pg")
@@ -474,7 +467,6 @@ spec:
     assert any(meta.get("exposed") for meta in datastores), "the prod Service must mark prod"
 
 
-@pytest.mark.xfail(strict=True, reason="R3-5: privileged initContainers are not read")
 def test_r3_privileged_init_container_is_reported(tmp_path):
     root = write(tmp_path / "init", {"app.yaml": """apiVersion: apps/v1
 kind: Deployment
@@ -493,7 +485,6 @@ spec:
     assert "BR-008" in rules_of(findings_of(root))
 
 
-@pytest.mark.xfail(strict=True, reason="R3-6: manifests are ignored when a compose file exists")
 def test_r3_manifests_are_not_ignored_beside_a_compose_file(tmp_path):
     root = write(tmp_path / "both", {
         "docker-compose.yml": "services:\n  api:\n    image: python:3.12\n",
@@ -504,7 +495,6 @@ def test_r3_manifests_are_not_ignored_beside_a_compose_file(tmp_path):
     assert not [w for w in model["warnings"] if "k8s" in w.lower() or "manifest" in w.lower()]
 
 
-@pytest.mark.xfail(strict=True, reason="R3-7: manifests in subdirectories are not discovered")
 def test_r3_nested_manifest_directory_is_scanned(tmp_path):
     root = write(tmp_path / "nested", {"k8s/base/pg.yaml": DS.format(name="pg", ns="default",
                                                                     app="pg")})
@@ -512,7 +502,6 @@ def test_r3_nested_manifest_directory_is_scanned(tmp_path):
     assert "datastore:pg" in {node["id"] for node in model["nodes"]}
 
 
-@pytest.mark.xfail(strict=True, reason="R3-8: k8s findings cite the first manifest, not theirs")
 def test_r3_sarif_artifact_names_the_finding_file(tmp_path):
     root = write(tmp_path / "two", {
         "a-first.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: api}\n"

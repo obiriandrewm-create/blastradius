@@ -39,13 +39,15 @@ python -m blastradius scan . --format html --out out
 Sample output:
 
 ```
-BlastRadius 0.1.0 — fixtures/vulnerable
-  nodes 7  edges 10  findings 9
-  critical 3  high 4  medium 2  low 0
-  [critical] BR-002 Write credential DB_URL reachable by support-bot
-  [critical] BR-005 Tool update_ticket has write permission
-  [high] BR-001 support-bot can reach postgres
-  [high] BR-003 postgres publishes a port on all interfaces
+BlastRadius 0.7.0 - fixtures/vulnerable
+  nodes 7  edges 11  findings 10
+  critical 3  high 5  medium 2  low 0
+  SEVERITY  RULE    FINDING                                              PATH
+  --------  ------  ---------------------------------------------------  -----------------------------------------
+  critical  BR-002  Write credential DB_URL held by support-bot          agent:support-bot -> secret:DB_URL
+  critical  BR-005  Tool update_ticket has write permission              agent:support-bot -> datastore:postgres
+  high      BR-001  support-bot can reach postgres                       agent:support-bot -> datastore:postgres
+  high      BR-003  postgres publishes a port on all interfaces          datastore:postgres
 ```
 
 Outputs land in `out/`:
@@ -79,7 +81,7 @@ permissions:
   security-events: write
 steps:
   - uses: actions/checkout@v4
-  - uses: obiriandrewm-create/blastradius@v0.3.0
+  - uses: obiriandrewm-create/blastradius@v0.7.0
     with:
       path: .
       fail-on: high
@@ -126,7 +128,7 @@ LLM-generated findings. Static analysis only; deterministic output; no network c
 ## Development
 
 ```bash
-python -m pytest -q     # 102 tests
+python -m pytest -q     # 125 tests
 ```
 
 See [ROADMAP.md](ROADMAP.md) for the next milestones.

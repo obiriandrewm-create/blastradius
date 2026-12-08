@@ -14,8 +14,8 @@ RULE_INFO = {
     "BR-002": ("Write-scoped credential in the config",
                "A credential that can modify or delete data is present in a compose or MCP config.",
                "T1552.001"),
-    "BR-003": ("Data store port published on all interfaces",
-               "A data store publishes a host port on every interface, so it may be reachable outside the compose network.",
+    "BR-003": ("Data store exposed outside its network",
+               "A data store publishes a host port on every interface or is fronted by a NodePort/LoadBalancer Service.",
                "T1190"),
     "BR-004": ("Secret in an agent environment",
                "The agent process holds a secret value in its environment, where code and crash dumps can read it.",
@@ -28,7 +28,7 @@ RULE_INFO = {
                "T1133"),
     "BR-007": ("Host networking on an agent path",
                "A service reachable by the agent uses host networking, removing the compose network boundary.",
-               "T1041"),
+               "T1021"),
     "BR-008": ("Privileged container on an agent path",
                "A privileged container is reachable by the agent and can escape to the host.",
                "T1611"),
@@ -86,6 +86,12 @@ def to_table(findings) -> str:
 
 
 def _artifact(model, finding, root) -> str:
+    path = finding.get("path") or []
+    if path:
+        node = next((n for n in model["nodes"] if n["id"] == path[0]), None)
+        source = ((node or {}).get("meta") or {}).get("source") or {}
+        if source.get("file"):
+            return str(source["file"]).replace("\\", "/")
     evidence = " ".join(finding.get("evidence") or [])
     files = model.get("files") or {}
     name = files.get("mcp") if ("servers." in evidence or "mcp:" in evidence) else files.get("compose")
@@ -215,7 +221,8 @@ def to_html(model, findings, root) -> str:
 
     for node_id, (x, y) in positions.items():
         node = next(n for n in model["nodes"] if n["id"] == node_id)
-        label = html.escape(str(node["label"])[:24])
+        label = str(node["label"])
+        label = html.escape(label[:21] + ("..." if len(label) > 21 else ""))
         fill = colors.get(node["type"], "#94a3b8")
         parts.append(
             f'<g><rect x="{x - 92}" y="{y - 18}" width="184" height="36" rx="7" '
@@ -247,6 +254,12 @@ def to_html(model, findings, root) -> str:
         </article>""")
 
     counts = _counts(findings)
+    try:
+        display_root = os.path.relpath(str(root))
+    except ValueError:
+        display_root = Path(root).name
+    if display_root.startswith(".."):
+        display_root = Path(root).name
     generated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     empty = '<p class="muted">No findings.</p>' if not cards else ""
     return f"""<!doctype html>
@@ -286,6 +299,8 @@ def to_html(model, findings, root) -> str:
   .finding p {{ margin: 6px 0; font-size: 13.5px; }}
   @media print {{
     body {{ background: #fff; color: #111; }}
+    .graph {{ overflow: visible; }}
+    svg {{ min-width: 0; width: 100%; height: auto; }}
     .finding, .graph, .stat {{ background: #fff; border-color: #ccc; }}
     .finding h3, .finding p, code {{ color: #111; }}
   }}
@@ -293,7 +308,7 @@ def to_html(model, findings, root) -> str:
 <body><main>
 <header>
   <h1>BlastRadius report</h1>
-  <p class="muted">Input: <code>{html.escape(str(root))}</code> · Generated {generated}</p>
+  <p class="muted">Input: <code>{html.escape(display_root)}</code> · Generated {generated}</p>
 </header>
 <section class="stats">
   <div class="stat">Total<b>{counts['total']}</b></div>

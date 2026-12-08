@@ -1,5 +1,5 @@
 name: "BlastRadius"
-description: "Map what your AI agents can actually touch — blast-radius scan for Docker Compose + MCP configs"
+description: "Map what your AI agents can actually touch — blast-radius scan for Docker Compose, MCP configs and Kubernetes manifests"
 author: "BlastRadius contributors"
 branding:
   icon: "shield"
@@ -7,7 +7,7 @@ branding:
 
 inputs:
   path:
-    description: "Directory containing docker-compose.yml and mcp.json"
+    description: "Directory containing docker-compose.yml, mcp.json or Kubernetes manifests"
     required: false
     default: "."
   out:

@@ -42,7 +42,7 @@ def test_host_network_is_flagged(tmp_path):
     assert "BR-007" in rules
     finding = next(f for f in findings if f["rule"] == "BR-007")
     assert finding["severity"] == "high"
-    assert finding["mitre"] == "T1041"
+    assert finding["mitre"] == "T1021"
     assert "toolbox" in finding["title"]
     assert "toolbox" in " ".join(finding["path"])
 
