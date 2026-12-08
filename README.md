@@ -46,6 +46,7 @@ Outputs land in `out/`:
 
 | File | Contents |
 |---|---|
+| `results.sarif` | SARIF 2.1.0 for GitHub code scanning / any SARIF viewer |
 | `findings.json` | every finding with evidence, path, MITRE ID, fix |
 | `graph.json` | nodes and edges |
 | `report.md` | human-readable report |
@@ -65,10 +66,21 @@ Outputs land in `out/`:
 ## In CI
 
 ```yaml
-- run: python -m blastradius scan . --fail-on high
+permissions:
+  security-events: write
+steps:
+  - uses: actions/checkout@v4
+  - uses: actions/setup-python@v5
+    with: { python-version: "3.12" }
+  - run: pip install -e .
+  - run: python -m blastradius scan . --format sarif --out out --fail-on high
+  - if: always()
+    uses: github/codeql-action/upload-sarif@v3
+    with: { sarif_file: out/results.sarif }
 ```
 
-Exit codes: `0` below threshold, `1` at or above, `2` bad input.
+Findings appear in the repository's **Security → Code scanning** tab. Exit codes:
+`0` below threshold, `1` at or above, `2` bad input.
 
 ## Scope
 
@@ -81,7 +93,7 @@ findings. Static analysis only; deterministic output; no network calls.
 ## Development
 
 ```bash
-python -m pytest -q     # 71 tests
+python -m pytest -q     # 76 tests
 ```
 
 See [ROADMAP.md](ROADMAP.md) for the next milestones.
