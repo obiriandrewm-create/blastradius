@@ -28,6 +28,9 @@ pip install -e ".[dev]"
 
 python -m blastradius scan fixtures/vulnerable
 python -m blastradius scan fixtures/safe          # exit 0
+
+# fail only on findings that are new since the last run
+python -m blastradius scan . --baseline out/findings.json --fail-on high
 ```
 
 Sample output:
@@ -81,7 +84,7 @@ steps:
 ```
 
 Inputs: `path` (default `.`), `out` (default `out`), `fail-on` (default `high`),
-`python-version` (default `3.12`). Output: `sarif-file`.
+`baseline` (default empty), `python-version` (default `3.12`). Output: `sarif-file`.
 
 ## In CI
 
@@ -113,7 +116,7 @@ findings. Static analysis only; deterministic output; no network calls.
 ## Development
 
 ```bash
-python -m pytest -q     # 80 tests
+python -m pytest -q     # 90 tests
 ```
 
 See [ROADMAP.md](ROADMAP.md) for the next milestones.

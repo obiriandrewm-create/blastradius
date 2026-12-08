@@ -1,7 +1,9 @@
 """JSON, Markdown and SARIF reports."""
 
 import hashlib
+import json
 import os
+from pathlib import Path
 
 from .rules import SEVERITY_RANK
 
@@ -31,6 +33,50 @@ LEVELS = {"critical": "error", "high": "error", "medium": "warning", "low": "not
 
 def _mitre_url(mitre: str) -> str:
     return "https://attack.mitre.org/techniques/" + "/".join(mitre.split(".")) + "/"
+
+
+def finding_fingerprint(finding) -> str:
+    """Stable identity for a finding across runs.
+
+    Uses rule + severity + title + path. Evidence is deliberately excluded so
+    adding an unrelated env key or tool does not make an unchanged finding look
+    new; an escalation (severity change) does.
+    """
+    data = "|".join([
+        str(finding.get("rule", "")),
+        str(finding.get("severity", "")),
+        str(finding.get("title", "")),
+        "->".join(finding.get("path") or []),
+    ])
+    return hashlib.sha256(data.encode()).hexdigest()[:16]
+
+
+def load_baseline(path):
+    """Read a findings list or a report JSON and return its fingerprints."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if isinstance(data, dict):
+        data = data.get("findings")
+    if not isinstance(data, list):
+        raise ValueError("baseline must be a findings list or a report containing 'findings'")
+    return {finding_fingerprint(finding) for finding in data if isinstance(finding, dict)}
+
+
+def to_table(findings) -> str:
+    """Plain terminal table. No dependency."""
+    if not findings:
+        return "No findings."
+    rows = [("SEVERITY", "RULE", "FINDING", "PATH")]
+    for finding in findings:
+        rows.append((finding["severity"], finding["rule"], finding["title"],
+                     " → ".join(finding["path"])))
+    widths = [min(max(len(row[i]) for row in rows), limit)
+              for i, limit in enumerate((9, 7, 64, 64))]
+    lines = []
+    for row in rows:
+        lines.append("  ".join(str(value)[:widths[i]].ljust(widths[i])
+                               for i, value in enumerate(row)))
+    lines.insert(1, "  ".join("-" * width for width in widths))
+    return "\n".join(lines)
 
 
 def _artifact(model, finding, root) -> str:
@@ -63,9 +109,7 @@ def to_sarif(model, findings, root):
 
     results = []
     for finding in findings:
-        fingerprint = hashlib.sha256(
-            (finding["rule"] + "|" + "|".join(finding.get("evidence") or [])).encode()
-        ).hexdigest()[:16]
+        fingerprint = finding_fingerprint(finding)
         results.append({
             "ruleId": finding["rule"],
             "ruleIndex": rule_index[finding["rule"]],

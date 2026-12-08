@@ -7,7 +7,8 @@ from pathlib import Path
 
 from . import __version__
 from .parse import build_model
-from .report import to_json, to_markdown, to_sarif
+from .report import (finding_fingerprint, load_baseline, to_json, to_markdown,
+                     to_sarif, to_table)
 from .rules import SEVERITY_RANK, evaluate
 
 
@@ -20,6 +21,15 @@ def cmd_scan(args):
         return 2
 
     findings = evaluate(model)
+    new_findings = findings
+    if args.baseline:
+        try:
+            baseline = load_baseline(args.baseline)
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print(f"error: baseline: {exc}", file=sys.stderr)
+            return 2
+        new_findings = [finding for finding in findings
+                        if finding_fingerprint(finding) not in baseline]
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "results.sarif").write_text(
@@ -42,17 +52,19 @@ def cmd_scan(args):
         print(f"BlastRadius {__version__} — {root}")
         print(f"  nodes {len(model['nodes'])}  edges {len(model['edges'])}  findings {len(findings)}")
         print(f"  critical {counts['critical']}  high {counts['high']}  medium {counts['medium']}  low {counts['low']}")
+        if args.baseline:
+            print(f"  new since baseline: {len(new_findings)}")
         for warning in model["warnings"]:
             print(f"  warning: {warning}")
-        for finding in findings[:10]:
-            print(f"  [{finding['severity']}] {finding['rule']} {finding['title']}")
+        print("\n".join("  " + line for line in to_table(findings).splitlines()))
         print(f"  wrote {out / 'results.sarif'}" + ("" if args.format == "sarif" else
               f", {out / 'findings.json'}, {out / 'report.md'}, {out / 'graph.json'}"))
 
     if args.fail_on == "none":
         return 0
     threshold = SEVERITY_RANK[args.fail_on]
-    return 1 if any(SEVERITY_RANK[f["severity"]] >= threshold for f in findings) else 0
+    gate = new_findings if args.baseline else findings
+    return 1 if any(SEVERITY_RANK[f["severity"]] >= threshold for f in gate) else 0
 
 
 def main(argv=None):
@@ -65,6 +77,8 @@ def main(argv=None):
     scan.add_argument("--format", choices=["all", "sarif"], default="all",
                       help="all: every report; sarif: only results.sarif")
     scan.add_argument("--fail-on", choices=["none", "low", "medium", "high", "critical"], default="high")
+    scan.add_argument("--baseline", default=None,
+                      help="findings.json or report.json from a previous run; only new findings fail the gate")
     scan.add_argument("--quiet", action="store_true")
     scan.set_defaults(func=cmd_scan)
     args = parser.parse_args(argv)

@@ -16,8 +16,8 @@ Small, shippable milestones. Each line is sized to be one issue and one commit.
 
 - [x] SARIF output (`--format sarif`) for GitHub code scanning
 - [x] GitHub Action: composite action wrapping `scan --fail-on high`
-- [ ] `--baseline` to fail only on new findings
-- [ ] Pretty terminal table (optional `rich`, standard library fallback)
+- [x] `--baseline` to fail only on new findings
+- [x] Pretty terminal table (optional `rich`, standard library fallback)
 
 ## v0.3 — more inputs
 

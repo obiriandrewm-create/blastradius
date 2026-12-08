@@ -1,3 +1,3 @@
 """BlastRadius — map what your AI agents can actually touch."""
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"

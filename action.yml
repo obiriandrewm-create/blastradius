@@ -18,6 +18,10 @@ inputs:
     description: "Severity that fails the job: none|low|medium|high|critical"
     required: false
     default: "high"
+  baseline:
+    description: "Path to a previous findings.json; only new findings fail the gate"
+    required: false
+    default: ""
   python-version:
     description: "Python version to install BlastRadius with"
     required: false
@@ -46,10 +50,15 @@ runs:
         BR_PATH: ${{ inputs.path }}
         BR_OUT: ${{ inputs.out }}
         BR_FAIL: ${{ inputs.fail-on }}
+        BR_BASELINE: ${{ inputs.baseline }}
       run: |
         # inputs are passed through env and quoted, never interpolated into the script
         set +e
-        python -m blastradius scan "$BR_PATH" --out "$BR_OUT" --fail-on "$BR_FAIL"
+        args=(scan "$BR_PATH" --out "$BR_OUT" --fail-on "$BR_FAIL")
+        if [ -n "$BR_BASELINE" ]; then
+          args+=(--baseline "$BR_BASELINE")
+        fi
+        python -m blastradius "${args[@]}"
         code=$?
         echo "sarif=$BR_OUT/results.sarif" >> "$GITHUB_OUTPUT"
         exit $code
