@@ -75,7 +75,7 @@ steps:
       path: .
       fail-on: high
   - if: always()
-    uses: github/codeql-action/upload-sarif@v3
+    uses: github/codeql-action/upload-sarif@v4
     with:
       sarif_file: out/results.sarif
 ```
@@ -95,7 +95,7 @@ steps:
   - run: pip install -e .
   - run: python -m blastradius scan . --format sarif --out out --fail-on high
   - if: always()
-    uses: github/codeql-action/upload-sarif@v3
+    uses: github/codeql-action/upload-sarif@v4
     with: { sarif_file: out/results.sarif }
 ```
 

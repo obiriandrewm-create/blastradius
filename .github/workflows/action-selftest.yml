@@ -8,6 +8,9 @@ on:
 jobs:
   action:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - uses: actions/checkout@v4
 
@@ -15,6 +18,7 @@ jobs:
         uses: ./
         with:
           path: fixtures/safe
+          out: out/safe
           fail-on: high
 
       - name: Vulnerable fixture must fail the gate
@@ -23,6 +27,7 @@ jobs:
         uses: ./
         with:
           path: fixtures/vulnerable
+          out: out/vuln
           fail-on: high
 
       - name: Assert the vulnerable scan failed
@@ -32,10 +37,11 @@ jobs:
           exit 1
 
       - name: SARIF output exists
-        run: test -s out/results.sarif
+        run: test -s out/vuln/results.sarif
 
       - name: Upload SARIF
         if: always()
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
-          sarif_file: out/results.sarif
+          # the safe fixture keeps the Security tab clean; the vulnerable run proves the gate
+          sarif_file: out/safe/results.sarif
