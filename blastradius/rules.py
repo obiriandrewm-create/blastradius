@@ -1,11 +1,30 @@
 """Detection rules over the model. Deterministic, no LLM."""
 
+from urllib.parse import parse_qs, urlsplit
+
 from .graph import reachable, shortest_path
 from .parse import _is_secret as is_secret, is_exposed, port_bindings
 
 SEVERITY_RANK = {"low": 1, "medium": 2, "high": 3, "critical": 4}
 WRITE_PERMS = {"write", "admin", "*", "readwrite"}
-AUTH_NAMES = {"AUTHORIZATION", "AUTH_TOKEN", "BEARER_TOKEN", "API_KEY", "X_API_KEY", "ACCESS_TOKEN"}
+AUTH_SUFFIXES = ("AUTHORIZATION", "AUTH_TOKEN", "BEARER_TOKEN", "ACCESS_TOKEN",
+                 "API_KEY", "_TOKEN", "_KEY")
+AUTH_PARAMS = {"api_key", "apikey", "access_token", "token", "key"}
+
+
+def _has_auth(cfg) -> bool:
+    for mapping in (cfg.get("env") or {}, cfg.get("headers") or {}):
+        for name, value in mapping.items():
+            if str(name).upper().endswith(AUTH_SUFFIXES) and str(value).strip():
+                return True
+    args = " ".join(str(arg) for arg in (cfg.get("args") or [])).lower()
+    if "authorization:" in args or "api-key" in args or "api_key" in args:
+        return True
+    try:
+        params = {key.lower() for key in parse_qs(urlsplit(cfg.get("url") or "").query)}
+    except ValueError:
+        params = set()
+    return bool(params & AUTH_PARAMS)
 
 
 def _nodes(model, node_type):
@@ -13,15 +32,23 @@ def _nodes(model, node_type):
 
 
 def _write_targets(model, agent_id):
-    """Services or data stores the agent can write to through a declared tool."""
+    """Node ids the agent can write to through a declared tool."""
     name = agent_id.split(":", 1)[-1]
-    targets = set()
+    hosts = model.get("hosts", {})
+    ids = set()
     for tool in (model["agents"].get(name, {}).get("tools") or []):
         if not isinstance(tool, dict):
             continue
         if str(tool.get("permissions", "")).lower() in WRITE_PERMS:
-            targets.update(tool.get("targets") or [])
-    return targets
+            for target in tool.get("targets") or []:
+                target = str(target)
+                if target in hosts:
+                    ids.add(hosts[target])
+                elif target in {node["id"] for node in model["nodes"]}:
+                    ids.add(target)
+                else:
+                    ids.update({f"service:{target}", f"datastore:{target}"})
+    return ids
 
 
 def _finding(rule, title, severity, evidence, path, why, fix, mitre):
@@ -46,29 +73,30 @@ def evaluate(model):
                 continue
             path = shortest_path(model, agent["id"], ds["id"]) or [agent["id"], ds["id"]]
             hosts = model.get("hosts", {})
-            write = ds["label"] in write_targets or any(
+            write = ds["id"] in write_targets or any(
                 edge["from"] == agent["id"] and edge["type"] == "credential"
                 and edge.get("scope") == "write"
                 and hosts.get(edge.get("host") or "") == ds["id"]
                 for edge in model["edges"]
             )
-            env = model["agents"].get(agent["label"], {}).get("env") or {}
-            evidence = [f"mcp: servers.{agent['label']}.env.{key}"
-                        for key, value in env.items() if is_secret(key, value)]
-            if not evidence:
-                labels = [e.get("label") for e in model["edges"]
-                          if e["from"] == agent["id"] and e["to"] == ds["id"]
-                          and e["type"] == "tool_call" and e.get("label")]
-                evidence = [f"tool_call: {label}" for label in labels] or [f"agent: {agent['id']}"]
+            labels = []
+            for src, dst in zip(path, path[1:]):
+                for edge in model["edges"]:
+                    if edge["from"] == src and edge["to"] == dst and edge.get("label"):
+                        labels.append(edge["label"])
+            evidence = [f"config: {label}" for label in dict.fromkeys(labels)]
+            evidence.append(f"compose: services.{ds['label']}.image={ds['meta'].get('image', '')}")
+            if len(evidence) == 1:
+                evidence.insert(0, f"path: {' -> '.join(path)}")
             findings.append(_finding(
                 "BR-001",
                 f"{agent['label']} can reach {ds['label']}",
                 "high" if write else "medium",
-                evidence + [f"compose: services.{ds['label']}.image={ds['meta'].get('image', '')}"],
+                evidence,
                 path,
                 "A write-capable tool sits on this path, so a compromised agent can modify the data store." if write else "The agent can reach this data store; the declared tool is read-only.",
                 "Remove the write tool or gate it behind approval; move the data store to a private network." if write else "Confirm the read-only scope and keep the data store off the agent's shared network.",
-                "T1021",
+                "T1565.001" if write else "T1213",
             ))
 
     # BR-002: a write-scoped credential exists in the config
@@ -81,15 +109,16 @@ def evaluate(model):
             continue
         seen_credentials.add(key)
         holder, secret_id = edge["from"], edge["to"]
+        severity = "critical" if holder.startswith("agent:") else "high"
         findings.append(_finding(
             "BR-002",
             f"Write credential {secret_id.split(':', 1)[1]} held by {holder.split(':', 1)[-1]}",
-            "critical",
+            severity,
             [f"config: {edge.get('label', '')}"],
             [holder, secret_id],
-            "This credential can modify or delete production data; any code path that reaches it inherits that power.",
+            "This credential can modify or delete production data; an agent holding it inherits that power." if severity == "critical" else "This credential can modify or delete production data and sits in a config file; any code running in that service can read it.",
             "Issue a read-only credential and rotate the write key.",
-            "T1078",
+            "T1552.001",
         ))
 
     # BR-003: data store port published on all interfaces
@@ -103,7 +132,7 @@ def evaluate(model):
                 "high",
                 [f"compose: services.{ds['label']}.ports={binding['raw']}"],
                 [ds["id"]],
-                "The data store is reachable from outside the compose network, not just by the agent.",
+                "The data store is reachable from outside the compose network, so it is potentially internet-facing.",
                 "Bind the port to 127.0.0.1 or remove the mapping; use an internal network.",
                 "T1190",
             ))
@@ -146,7 +175,7 @@ def evaluate(model):
                 path,
                 "A write-capable tool turns any prompt injection into a data-modifying action.",
                 "Split into read and write tools; require explicit approval before the write tool runs.",
-                "T1565",
+                "T1565.001",
             ))
 
     # BR-006: remote MCP server without auth
@@ -155,19 +184,16 @@ def evaluate(model):
         url = cfg.get("url") or ""
         if not url.startswith(("http://", "https://")):
             continue
-        env = cfg.get("env") or {}
-        has_auth = any(name.upper() in AUTH_NAMES and str(value).strip()
-                       for name, value in env.items())
-        if not has_auth:
+        if not _has_auth(cfg):
             findings.append(_finding(
                 "BR-006",
-                f"Remote MCP server {agent['label']} has no auth header configured",
+                f"Remote MCP server {agent['label']} has no auth credential configured",
                 "high",
                 [f"mcp: servers.{agent['label']}.url={url}"],
                 [agent["id"]],
-                "A remote tool server without auth can be called by anything that can reach it, not only this agent.",
+                "A remote tool server without authentication can be called by anything that can reach it, not only this agent.",
                 "Require a bearer token or mTLS and restrict the source network.",
-                "T1190",
+                "T1133",
             ))
 
     findings.sort(key=lambda f: (-SEVERITY_RANK[f["severity"]], f["rule"], f["title"]))

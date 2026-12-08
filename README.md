@@ -56,7 +56,7 @@ Outputs land in `out/`:
 | Rule | Detects | Severity |
 |---|---|---|
 | BR-001 | An agent can reach a data store (high when a write tool targets it) | high / medium |
-| BR-002 | A write-scoped credential exists in the config | critical |
+| BR-002 | A write-scoped credential exists in the config | critical (agent) / high (service) |
 | BR-003 | A data store publishes a port on all interfaces | high |
 | BR-004 | An agent holds a secret in its own environment | medium |
 | BR-005 | A tool is declared with write/admin permission | critical |
@@ -81,7 +81,7 @@ findings. Static analysis only; deterministic output; no network calls.
 ## Development
 
 ```bash
-python -m pytest -q     # 44 tests
+python -m pytest -q     # 71 tests
 ```
 
 See [ROADMAP.md](ROADMAP.md) for the next milestones.

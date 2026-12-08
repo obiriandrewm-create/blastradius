@@ -135,8 +135,6 @@ def test_exact_auth_env_is_still_silent(tmp_path):
 
 
 # ---------------------------------------------------------------- BUG-11
-@pytest.mark.xfail(strict=True, reason="BUG-11: tool targets only resolve against compose "
-                                       "service keys; a container_name target makes no edge")
 def test_tool_target_container_name_resolves(tmp_path):
     project = write_project(
         tmp_path,
@@ -156,8 +154,6 @@ def test_tool_target_container_name_resolves(tmp_path):
 
 
 # ---------------------------------------------------------------- BUG-12
-@pytest.mark.xfail(strict=True, reason="BUG-12: a URL-less credential (PGHOST/PGUSER/"
-                                       "PGPASSWORD) yields no host and no write scope")
 def test_split_pg_env_write_credential_escalates(tmp_path):
     project = write_project(
         tmp_path,
@@ -172,8 +168,6 @@ def test_split_pg_env_write_credential_escalates(tmp_path):
         "agent holds the admin DB password but BR-001 still says read-only")
 
 
-@pytest.mark.xfail(strict=True, reason="BUG-12: jdbc: prefix defeats _host_of, and user=admin "
-                                       "inside a DSN is not read for scope")
 def test_jdbc_admin_dsn_is_write_scoped(tmp_path):
     project = write_project(
         tmp_path,
@@ -188,8 +182,6 @@ def test_jdbc_admin_dsn_is_write_scoped(tmp_path):
 
 
 # ---------------------------------------------------------------- BUG-13
-@pytest.mark.xfail(strict=True, reason="BUG-13: BR-006 only reads exact env names; auth passed "
-                                       "in args is a false positive")
 def test_br006_auth_header_in_args_is_recognized(tmp_path):
     mcp = {"mcpServers": {"remote": {
         "url": "https://tools.example.com/mcp",
@@ -198,8 +190,6 @@ def test_br006_auth_header_in_args_is_recognized(tmp_path):
     assert "BR-006" not in rules(findings)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG-13: load_mcp drops the headers field, so header "
-                                       "auth is a false positive")
 def test_br006_auth_headers_field_is_recognized(tmp_path):
     mcp = {"mcpServers": {"remote": {
         "url": "https://tools.example.com/mcp",
@@ -208,8 +198,6 @@ def test_br006_auth_headers_field_is_recognized(tmp_path):
     assert "BR-006" not in rules(findings)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG-13: AUTH_NAMES is an exact set, so prefixed names "
-                                       "(MCP_API_KEY, GITHUB_PERSONAL_ACCESS_TOKEN) are false positives")
 def test_br006_prefixed_auth_env_is_recognized(tmp_path):
     mcp = {"mcpServers": {"remote": {
         "url": "https://tools.example.com/mcp",
@@ -219,8 +207,6 @@ def test_br006_prefixed_auth_env_is_recognized(tmp_path):
 
 
 # ---------------------------------------------------------------- BUG-14
-@pytest.mark.xfail(strict=True, reason="BUG-14: a credential inside a JSON env block is not "
-                                       "secret-shaped, so BR-004/BR-002 never fire")
 def test_json_credential_block_is_detected(tmp_path):
     project = write_project(
         tmp_path,
@@ -234,8 +220,6 @@ def test_json_credential_block_is_detected(tmp_path):
 
 
 # ---------------------------------------------------------------- BUG-15
-@pytest.mark.xfail(strict=True, reason="BUG-15: BUG-5 validated container shapes but not field "
-                                       "shapes; ports/environment scalars still crash with exit 1")
 @pytest.mark.parametrize("compose", [
     "services:\n  db:\n    image: postgres:16\n    ports: 5432\n",
     "services:\n  db:\n    image: postgres:16\n    environment: 42\n",
@@ -250,8 +234,6 @@ def test_wrong_shape_field_exits_2(tmp_path, compose):
 
 
 # ---------------------------------------------------------------- BUG-16
-@pytest.mark.xfail(strict=True, reason="BUG-16: BR-001 evidence names the read tool and "
-                                       "unrelated secrets instead of the edge that escalated it")
 def test_br001_evidence_names_the_escalating_tool(tmp_path):
     project = write_project(
         tmp_path,
@@ -268,8 +250,6 @@ def test_br001_evidence_names_the_escalating_tool(tmp_path):
 
 
 # ---------------------------------------------------------------- BUG-17
-@pytest.mark.xfail(strict=True, reason="BUG-17: DATASTORE_REPOS misses mssql and other common "
-                                       "stores, so a published MSSQL port scans clean")
 def test_mssql_image_is_a_datastore(tmp_path):
     project = write_project(tmp_path, """\
     services:
@@ -282,8 +262,6 @@ def test_mssql_image_is_a_datastore(tmp_path):
 
 
 # ---------------------------------------------------------------- BUG-18
-@pytest.mark.xfail(strict=True, reason="BUG-18: SECRET_NAME has no bare PWD alternative, so "
-                                       "PWD=... is not secret-shaped")
 def test_uppercase_pwd_env_is_a_secret(tmp_path):
     mcp = {"mcpServers": {"bot": {"command": "python", "env": {"PWD": "hunter2"}}}}
     _, findings = scan(write_project(tmp_path, None, mcp))

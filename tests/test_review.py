@@ -141,7 +141,8 @@ def test_credential_scope_is_per_holder(tmp_path):
     model, findings = scan(write_project(tmp_path, compose, mcp))
     br2 = [f for f in findings if f["rule"] == "BR-002"]
     assert br2, "the write holder should still be reported"
-    assert br2[0]["severity"] == "critical"
+    assert br2[0]["severity"] == "high", "a service-only write holder is high, not critical"
+    assert "writer-svc" in br2[0]["title"]
     # The agent only ever presents the read-only credential, so no critical finding may
     # claim it. It may be reported as a read-scoped credential, never as a write one.
     assert not any("bots" in f["title"] for f in br2), (

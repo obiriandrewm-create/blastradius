@@ -111,7 +111,8 @@ def test_rules_find_the_expected_findings(project):
     assert {"BR-001", "BR-002", "BR-003", "BR-004", "BR-005"} <= rules
     by_rule = {f["rule"]: f for f in findings}
     assert by_rule["BR-001"]["severity"] == "high"
-    assert by_rule["BR-002"]["severity"] == "critical"
+    br2 = [f for f in findings if f["rule"] == "BR-002"]
+    assert any(f["severity"] == "critical" for f in br2)
     assert "postgres" in " ".join(by_rule["BR-001"]["path"])
 
 

@@ -12,12 +12,18 @@ MCP_NAMES = ["mcp.json", ".mcp.json", "mcp-config.json"]
 DATASTORE_REPOS = {
     "postgres", "postgresql", "mysql", "mariadb", "mongo", "mongodb",
     "redis", "valkey", "elasticsearch", "opensearch", "clickhouse",
-    "minio", "cassandra", "neo4j", "rabbitmq",
+    "minio", "cassandra", "neo4j", "rabbitmq", "mssql", "timescaledb",
+    "influxdb", "cockroach", "cockroachdb", "memcached", "etcd", "couchdb",
+    "dynamodb-local",
 }
-SECRET_NAME = re.compile(r"(PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|PRIVATE_KEY|ACCESS_KEY|_KEY$)", re.I)
+SECRET_NAME = re.compile(
+    r"(PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_KEY|ACCESS_KEY|_KEY$|^PWD$)", re.I
+)
 WRITE_HINT = re.compile(r"(WRITE|ADMIN|ROOT|OWNER|SUPERUSER)", re.I)
 WRITE_USER = re.compile(r"(write|admin|root|owner|super)", re.I)
-CREDS_IN_VALUE = re.compile(r"(?i)(password|passwd|pwd)\s*=")
+CREDS_IN_VALUE = re.compile(r"(?i)(password|passwd|pwd)\s*[\"']?\s*[:=]")
+DSN_USER = re.compile(r"(?i)(?:user|username)=([^&;\s]+)")
+DSN_HOST = re.compile(r"(?i)(?:^|[\s;])host=([^\s;&]+)")
 
 
 def find_file(root: Path, names):
@@ -59,16 +65,38 @@ def load_compose(path: Path) -> dict:
         if not isinstance(svc, dict):
             raise ValueError(f"{path.name}: service '{name}' must be a mapping")
         depends = svc.get("depends_on") or []
+        if isinstance(depends, str):
+            raise ValueError(f"{path.name}: service '{name}'.depends_on must be a list or mapping")
         if isinstance(depends, dict):
             depends = list(depends.keys())
+        if not isinstance(depends, list):
+            raise ValueError(f"{path.name}: service '{name}'.depends_on must be a list or mapping")
+
+        ports = svc.get("ports") or []
+        if not isinstance(ports, list):
+            raise ValueError(f"{path.name}: service '{name}'.ports must be a list")
+        volumes = svc.get("volumes") or []
+        if not isinstance(volumes, list):
+            raise ValueError(f"{path.name}: service '{name}'.volumes must be a list")
+        networks = svc.get("networks") or []
+        if isinstance(networks, dict):
+            networks = list(networks.keys())
+        if not isinstance(networks, list):
+            raise ValueError(f"{path.name}: service '{name}'.networks must be a list or mapping")
+        env_raw = svc.get("environment")
+        if env_raw is not None and not isinstance(env_raw, (dict, list)):
+            raise ValueError(
+                f"{path.name}: service '{name}'.environment must be a mapping or a list"
+            )
+
         out[name] = {
             "image": str(svc.get("image") or ""),
             "container_name": str(svc.get("container_name") or ""),
-            "ports": list(svc.get("ports") or []),
-            "env": normalize_env(svc.get("environment")),
-            "depends_on": list(depends),
-            "networks": list(svc.get("networks") or []),
-            "volumes": list(svc.get("volumes") or []),
+            "ports": ports,
+            "env": normalize_env(env_raw),
+            "depends_on": depends,
+            "networks": networks,
+            "volumes": volumes,
             "privileged": bool(svc.get("privileged")),
         }
     return out
@@ -90,12 +118,27 @@ def load_mcp(path: Path) -> dict:
             "args": [str(a) for a in (cfg.get("args") or [])],
             "url": str(cfg.get("url") or ""),
             "env": normalize_env(cfg.get("env")),
+            "headers": normalize_env(cfg.get("headers")),
             "tools": list(cfg.get("tools") or []),
         }
     return out
 
 
 def _host_of(value: str):
+    if not value:
+        return None
+    if value.startswith("jdbc:"):
+        value = value[5:]
+    if value.lstrip().startswith("{"):
+        try:
+            data = json.loads(value)
+        except ValueError:
+            data = None
+        if isinstance(data, dict):
+            return str(data.get("host") or "") or None
+    match = DSN_HOST.search(value)
+    if match:
+        return match.group(1)
     try:
         host = urlsplit(value).hostname
     except ValueError:
@@ -121,19 +164,24 @@ def _secret_scope(name: str, values) -> str:
     if WRITE_HINT.search(name):
         return "write"
     for value in values:
+        candidate = value[5:] if value and value.startswith("jdbc:") else (value or "")
         try:
-            user = urlsplit(value).username
+            user = urlsplit(candidate).username
         except ValueError:
             user = None
+        if not user:
+            match = DSN_USER.search(candidate)
+            user = match.group(1) if match else None
         if user and WRITE_USER.search(user):
             return "write"
     return "read"
 
 
 def _node_type(name: str, service: dict) -> str:
-    image = service["image"].split("@")[0]
-    repo = image.rsplit("/", 1)[-1].split(":")[0].lower()
-    return "datastore" if repo in DATASTORE_REPOS else "service"
+    image = service["image"].split("@")[0].lower()
+    segments = image.split("/")
+    segments[-1] = segments[-1].split(":")[0]
+    return "datastore" if any(segment in DATASTORE_REPOS for segment in segments) else "service"
 
 
 def port_bindings(ports) -> list:
@@ -192,7 +240,7 @@ def build_model(root) -> dict:
         nodes.append({"id": node_id, "type": node_type, "label": label, "meta": meta or {}})
 
     def add_edge(src, dst, edge_type, label="", scope=None, host=None):
-        key = (src, dst, edge_type)
+        key = (src, dst, edge_type, label)
         if src == dst or key in seen_edges:
             return
         seen_edges.add(key)
@@ -231,11 +279,20 @@ def build_model(root) -> dict:
             host_map[svc["container_name"]] = service_ids[name]
 
     def link_env(holder_id, env, source_label):
+        upper = {str(key).upper(): value for key, value in env.items()}
         for env_name, value in env.items():
             host = _host_of(value)
+            if not host:
+                host = next((str(val).strip() for key, val in upper.items()
+                             if key.endswith("HOST") and val), None)
             if _is_secret(env_name, value):
                 secret_id = f"secret:{env_name}"
                 scope = _secret_scope(env_name, [value])
+                if scope == "read" and any(
+                    key.endswith("USER") and val and WRITE_USER.search(str(val))
+                    for key, val in upper.items()
+                ):
+                    scope = "write"
                 add_node(secret_id, "secret", env_name, {"scope": scope})
                 add_edge(holder_id, secret_id, "credential", f"{source_label}.{env_name}",
                          scope=scope, host=host)
@@ -253,13 +310,14 @@ def build_model(root) -> dict:
 
     for name, agent in agents.items():
         link_env(agent_ids[name], agent["env"], f"servers.{name}.env")
-        for tool in agent["tools"]:
+        for index, tool in enumerate(agent["tools"]):
             if not isinstance(tool, dict):
                 continue
+            label = f"servers.{name}.tools[{index}] ({tool.get('name', '?')})"
             for target in tool.get("targets") or []:
-                if target in service_ids:
-                    add_edge(agent_ids[name], service_ids[target], "tool_call",
-                             f"tool {tool.get('name', '?')}")
+                target_id = host_map.get(str(target)) or service_ids.get(str(target))
+                if target_id:
+                    add_edge(agent_ids[name], target_id, "tool_call", label)
 
     # A shared secret is as strong as its weakest holder; the node keeps the max
     # only for asset valuation. Rule evaluation reads the per-edge scope.
