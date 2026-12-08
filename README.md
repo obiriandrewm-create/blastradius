@@ -1,0 +1,91 @@
+# BlastRadius
+
+Map what your AI agents can actually touch — before an attacker does.
+
+```
+python -m blastradius scan fixtures/vulnerable
+```
+
+BlastRadius reads a `docker-compose.yml` and an MCP config, builds the graph of
+agents, tools, services and credentials, and reports every path from a low-trust
+agent to a high-value asset. Every finding has evidence, a MITRE ATT&CK ID, and a
+concrete fix.
+
+## Why
+
+An agent holds credentials, calls tools, and reaches internal services. A single
+prompt injection in a low-trust agent can pivot to production data. Existing
+scanners check code and containers; they do not answer: **what can this agent
+reach, and what is the shortest path to the crown jewels?**
+
+## Quickstart
+
+```bash
+python -m venv .venv
+.venv/Scripts/activate        # Windows
+# source .venv/bin/activate   # Linux/macOS
+pip install -e ".[dev]"
+
+python -m blastradius scan fixtures/vulnerable
+python -m blastradius scan fixtures/safe          # exit 0
+```
+
+Sample output:
+
+```
+BlastRadius 0.1.0 — fixtures/vulnerable
+  nodes 7  edges 10  findings 9
+  critical 3  high 4  medium 2  low 0
+  [critical] BR-002 Write credential DB_URL reachable by support-bot
+  [critical] BR-005 Tool update_ticket has write permission
+  [high] BR-001 support-bot can reach postgres
+  [high] BR-003 postgres publishes a port on all interfaces
+```
+
+Outputs land in `out/`:
+
+| File | Contents |
+|---|---|
+| `findings.json` | every finding with evidence, path, MITRE ID, fix |
+| `graph.json` | nodes and edges |
+| `report.md` | human-readable report |
+| `report.json` | report metadata + summary |
+
+## Rules
+
+| Rule | Detects | Severity |
+|---|---|---|
+| BR-001 | An agent can reach a data store (high when the path is write-capable) | high / medium |
+| BR-002 | A write-scoped credential is reachable from an agent | critical |
+| BR-003 | A data store publishes a port on all interfaces | high |
+| BR-004 | An agent holds a secret in its own environment | medium |
+| BR-005 | A tool is declared with write/admin permission | critical |
+| BR-006 | A remote MCP server has no auth header configured | high |
+
+## In CI
+
+```yaml
+- run: python -m blastradius scan . --fail-on high
+```
+
+Exit codes: `0` below threshold, `1` at or above, `2` bad input.
+
+## Scope
+
+**In:** Docker Compose v3 services, MCP client config (`mcpServers`), env-var
+secrets, published ports, declared tool permissions, `depends_on`.
+
+**Out:** cloud/Kubernetes scanning, runtime probing, CVE scanning, LLM-generated
+findings. Static analysis only; deterministic output; no network calls.
+
+## Development
+
+```bash
+python -m pytest -q     # 8 tests
+```
+
+See [ROADMAP.md](ROADMAP.md) for the next milestones.
+
+## License
+
+MIT

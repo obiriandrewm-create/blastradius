@@ -1,0 +1,18 @@
+services:
+  support-agent:
+    image: python:3.12-slim
+    environment:
+      DB_URL: postgres://writer:staging@postgres:5432/support
+      OPENAI_API_KEY: sk-fake-not-real
+    depends_on:
+      - postgres
+  postgres:
+    image: postgres:16
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_PASSWORD: example
+  cache:
+    image: redis:7
+    ports:
+      - "6379:6379"

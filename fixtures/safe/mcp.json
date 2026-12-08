@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "support-bot": {
+      "command": "python",
+      "args": ["agent.py"],
+      "env": {
+        "DB_URL": "postgres://reader:staging@postgres:5432/support"
+      },
+      "tools": [
+        {"name": "lookup_customer", "permissions": "read", "targets": ["postgres"]}
+      ]
+    }
+  }
+}

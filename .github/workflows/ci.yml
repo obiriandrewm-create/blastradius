@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e ".[dev]"
+      - run: python -m pytest -q
+      - name: Scan vulnerable fixture (expected to fail the gate)
+        run: python -m blastradius scan fixtures/vulnerable --out out/vulnerable
+        continue-on-error: true
+      - name: Scan safe fixture (must pass)
+        run: python -m blastradius scan fixtures/safe --out out/safe --fail-on high

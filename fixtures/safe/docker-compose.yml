@@ -1,0 +1,11 @@
+services:
+  support-agent:
+    image: python:3.12-slim
+    environment:
+      DB_URL: postgres://reader:staging@postgres:5432/support
+    depends_on:
+      - postgres
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: example

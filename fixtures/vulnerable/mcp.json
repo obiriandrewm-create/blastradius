@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "support-bot": {
+      "command": "python",
+      "args": ["agent.py"],
+      "env": {
+        "DB_URL": "postgres://writer:staging@postgres:5432/support",
+        "OPENAI_API_KEY": "sk-fake-not-real"
+      },
+      "tools": [
+        {"name": "lookup_customer", "permissions": "read", "targets": ["postgres"]},
+        {"name": "update_ticket", "permissions": "write", "targets": ["postgres"]},
+        {"name": "cache_set", "permissions": "write", "targets": ["cache"]}
+      ]
+    }
+  }
+}
