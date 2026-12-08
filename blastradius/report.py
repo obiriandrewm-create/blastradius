@@ -89,7 +89,7 @@ def _artifact(model, finding, root) -> str:
     evidence = " ".join(finding.get("evidence") or [])
     files = model.get("files") or {}
     name = files.get("mcp") if ("servers." in evidence or "mcp:" in evidence) else files.get("compose")
-    name = name or files.get("compose") or files.get("mcp") or ""
+    name = name or files.get("compose") or files.get("mcp") or files.get("k8s") or ""
     try:
         return os.path.relpath(name, root).replace("\\", "/")
     except ValueError:
@@ -178,6 +178,144 @@ def to_json(model, findings, root):
         },
         "warnings": model["warnings"],
     }
+
+
+def to_html(model, findings, root) -> str:
+    """Self-contained HTML report with an inline SVG graph. No JS, no network."""
+    import html
+    from datetime import datetime, timezone
+
+    colors = {"agent": "#f5b301", "service": "#58a6ff",
+              "datastore": "#ff6b6b", "secret": "#c084fc"}
+    columns = {"agent": 0, "service": 1, "datastore": 2, "secret": 3}
+    xs = {0: 110, 1: 350, 2: 590, 3: 830}
+    buckets = {"agent": [], "service": [], "datastore": [], "secret": []}
+    for node in model["nodes"]:
+        buckets.setdefault(node["type"], []).append(node)
+
+    positions = {}
+    for node_type, nodes in buckets.items():
+        for index, node in enumerate(nodes):
+            positions[node["id"]] = (xs[columns.get(node_type, 1)], 80 + index * 74)
+
+    height = max([80 + len(nodes) * 74 for nodes in buckets.values()] + [220])
+
+    parts = []
+    for edge in model["edges"]:
+        if edge["from"] not in positions or edge["to"] not in positions:
+            continue
+        x1, y1 = positions[edge["from"]]
+        x2, y2 = positions[edge["to"]]
+        color = {"network": "#58a6ff", "credential": "#f5b301",
+                 "tool_call": "#ff9f4d", "depends_on": "#64748b"}.get(edge["type"], "#64748b")
+        parts.append(
+            f'<line x1="{x1 + 92}" y1="{y1}" x2="{x2 - 92}" y2="{y2}" '
+            f'stroke="{color}" stroke-width="1.6" opacity="0.75" marker-end="url(#arrow)"/>'
+        )
+
+    for node_id, (x, y) in positions.items():
+        node = next(n for n in model["nodes"] if n["id"] == node_id)
+        label = html.escape(str(node["label"])[:24])
+        fill = colors.get(node["type"], "#94a3b8")
+        parts.append(
+            f'<g><rect x="{x - 92}" y="{y - 18}" width="184" height="36" rx="7" '
+            f'fill="#111827" stroke="{fill}" stroke-width="1.4"/>'
+            f'<text x="{x}" y="{y + 4}" text-anchor="middle" fill="#e6edf7" '
+            f'font-family="Inter,system-ui,sans-serif" font-size="12">{label}</text>'
+            f'<text x="{x}" y="{y + 32}" text-anchor="middle" fill="#64748b" '
+            f'font-family="ui-monospace,Consolas,monospace" font-size="9">'
+            f'{html.escape(node["type"])}</text></g>'
+        )
+
+    cards = []
+    for finding in findings:
+        evidence = "".join(f"<li><code>{html.escape(item)}</code></li>"
+                           for item in finding["evidence"])
+        path = html.escape(" -> ".join(finding["path"]))
+        cards.append(f"""
+        <article class="finding {finding['severity']}">
+          <div class="finding-head">
+            <span class="sev {finding['severity']}">{finding['severity']}</span>
+            <span class="rule">{finding['rule']}</span>
+            <span class="mitre">{html.escape(finding['mitre'])}</span>
+          </div>
+          <h3>{html.escape(finding['title'])}</h3>
+          <p class="path"><code>{path}</code></p>
+          <ul class="evidence">{evidence}</ul>
+          <p><strong>Why:</strong> {html.escape(finding['why'])}</p>
+          <p><strong>Fix:</strong> {html.escape(finding['fix'])}</p>
+        </article>""")
+
+    counts = _counts(findings)
+    generated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    empty = '<p class="muted">No findings.</p>' if not cards else ""
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BlastRadius report</title>
+<style>
+  :root {{ color-scheme: dark; }}
+  body {{ margin: 0; background: #0a0e14; color: #e6edf7;
+         font-family: Inter, system-ui, sans-serif; line-height: 1.5; }}
+  main {{ max-width: 1100px; margin: 0 auto; padding: 32px 24px 64px; }}
+  header h1 {{ margin: 0 0 4px; font-size: 26px; letter-spacing: -.02em; }}
+  .muted {{ color: #94a3b8; }}
+  .stats {{ display: flex; gap: 10px; margin: 18px 0 24px; flex-wrap: wrap; }}
+  .stat {{ border: 1px solid #1e293b; border-radius: 8px; padding: 8px 14px;
+           background: #101722; font-size: 13px; }}
+  .stat b {{ font-size: 16px; margin-left: 6px; }}
+  .graph {{ background: #0d141f; border: 1px solid #1e293b; border-radius: 10px;
+            overflow-x: auto; margin-bottom: 28px; }}
+  svg {{ display: block; min-width: 950px; }}
+  .finding {{ background: #101722; border: 1px solid #1e293b; border-left: 4px solid #64748b;
+              border-radius: 8px; padding: 14px 16px; margin-bottom: 12px; }}
+  .finding.critical {{ border-left-color: #ff4d4d; }}
+  .finding.high {{ border-left-color: #ff9f0a; }}
+  .finding.medium {{ border-left-color: #ffd60a; }}
+  .finding.low {{ border-left-color: #58a6ff; }}
+  .finding h3 {{ margin: 6px 0; font-size: 15px; }}
+  .finding-head {{ display: flex; gap: 10px; align-items: center; font-size: 11px;
+                   text-transform: uppercase; letter-spacing: .06em; }}
+  .sev {{ padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; }}
+  .sev.critical {{ color: #ff4d4d; }} .sev.high {{ color: #ff9f0a; }}
+  .sev.medium {{ color: #ffd60a; }} .sev.low {{ color: #58a6ff; }}
+  .rule {{ color: #94a3b8; }} .mitre {{ color: #94a3b8; margin-left: auto; }}
+  code {{ font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: #cbd5e1; }}
+  .path code {{ color: #94a3b8; }}
+  .evidence {{ margin: 6px 0; padding-left: 18px; }}
+  .finding p {{ margin: 6px 0; font-size: 13.5px; }}
+  @media print {{
+    body {{ background: #fff; color: #111; }}
+    .finding, .graph, .stat {{ background: #fff; border-color: #ccc; }}
+    .finding h3, .finding p, code {{ color: #111; }}
+  }}
+</style></head>
+<body><main>
+<header>
+  <h1>BlastRadius report</h1>
+  <p class="muted">Input: <code>{html.escape(str(root))}</code> · Generated {generated}</p>
+</header>
+<section class="stats">
+  <div class="stat">Total<b>{counts['total']}</b></div>
+  <div class="stat">Critical<b>{counts['critical']}</b></div>
+  <div class="stat">High<b>{counts['high']}</b></div>
+  <div class="stat">Medium<b>{counts['medium']}</b></div>
+  <div class="stat">Nodes<b>{len(model['nodes'])}</b></div>
+  <div class="stat">Edges<b>{len(model['edges'])}</b></div>
+</section>
+<section class="graph" aria-label="Blast radius graph">
+<svg viewBox="0 0 940 {height}" height="{height}" xmlns="http://www.w3.org/2000/svg">
+  <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6"
+    markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/></marker></defs>
+  {''.join(parts)}
+</svg>
+</section>
+<section>
+  <h2>Findings</h2>
+  {empty}{''.join(cards)}
+</section>
+</main></body></html>"""
 
 
 def to_markdown(model, findings, root):

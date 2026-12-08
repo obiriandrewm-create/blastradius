@@ -31,6 +31,9 @@ python -m blastradius scan fixtures/safe          # exit 0
 
 # fail only on findings that are new since the last run
 python -m blastradius scan . --baseline out/findings.json --fail-on high
+
+# single-file HTML report
+python -m blastradius scan . --format html --out out
 ```
 
 Sample output:
@@ -50,6 +53,7 @@ Outputs land in `out/`:
 | File | Contents |
 |---|---|
 | `results.sarif` | SARIF 2.1.0 for GitHub code scanning / any SARIF viewer |
+| `report.html` | self-contained HTML report with the graph and every finding |
 | `findings.json` | every finding with evidence, path, MITRE ID, fix |
 | `graph.json` | nodes and edges |
 | `report.md` | human-readable report |
@@ -109,16 +113,20 @@ Findings appear in the repository's **Security → Code scanning** tab. Exit cod
 
 ## Scope
 
-**In:** Docker Compose v3 services, MCP client config (`mcpServers`), env-var
+**In:** Docker Compose v3 services, MCP client config (`mcpServers`), Kubernetes
+manifests (Deployments, StatefulSets, DaemonSets, Pods, Services, Secrets), env-var
 secrets, published ports, declared tool permissions, `depends_on`.
 
-**Out:** cloud/Kubernetes scanning, runtime probing, CVE scanning, LLM-generated
-findings. Static analysis only; deterministic output; no network calls.
+Mark a Kubernetes workload as an agent with the annotation
+`blastradius.io/agent: "true"`.
+
+**Out:** cloud API scanning (AWS/GCP/Azure), runtime probing, CVE scanning,
+LLM-generated findings. Static analysis only; deterministic output; no network calls.
 
 ## Development
 
 ```bash
-python -m pytest -q     # 94 tests
+python -m pytest -q     # 102 tests
 ```
 
 See [ROADMAP.md](ROADMAP.md) for the next milestones.

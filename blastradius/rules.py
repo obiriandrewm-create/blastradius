@@ -123,7 +123,20 @@ def evaluate(model):
 
     # BR-003: data store port published on all interfaces
     for ds in datastores:
-        for binding in port_bindings((ds.get("meta") or {}).get("ports") or []):
+        meta = ds.get("meta") or {}
+        if meta.get("exposed"):
+            findings.append(_finding(
+                "BR-003",
+                f"{ds['label']} is exposed by a Kubernetes Service",
+                "high",
+                [meta.get("exposure_evidence") or "k8s: Service type NodePort/LoadBalancer"],
+                [ds["id"]],
+                "A NodePort or LoadBalancer Service publishes this data store outside the cluster.",
+                "Use a ClusterIP Service and a NetworkPolicy that allows only the agent's namespace.",
+                "T1190",
+            ))
+            continue
+        for binding in port_bindings(meta.get("ports") or []):
             if not is_exposed(binding):
                 continue
             findings.append(_finding(
@@ -200,7 +213,7 @@ def evaluate(model):
     for agent in agents:
         reached = reached_by[agent["id"]]
         for node in model["nodes"]:
-            if node["type"] not in ("service", "datastore") or node["id"] not in reached:
+            if node["type"] not in ("service", "datastore", "agent") or node["id"] not in reached:
                 continue
             if (node.get("meta") or {}).get("network_mode") != "host":
                 continue
@@ -220,7 +233,7 @@ def evaluate(model):
     for agent in agents:
         reached = reached_by[agent["id"]]
         for node in model["nodes"]:
-            if node["type"] not in ("service", "datastore") or node["id"] not in reached:
+            if node["type"] not in ("service", "datastore", "agent") or node["id"] not in reached:
                 continue
             if not (node.get("meta") or {}).get("privileged"):
                 continue

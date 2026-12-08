@@ -21,7 +21,7 @@ Small, shippable milestones. Each line is sized to be one issue and one commit.
 
 ## v0.3 — more inputs
 
-- [ ] Kubernetes manifests (Deployment, Service, Secret refs)
+- [x] Kubernetes manifests (Deployment, Service, Secret refs)
 - [ ] Terraform: env vars and security groups (read-only plan output)
 - [ ] Multiple compose files / override merge
 
@@ -34,7 +34,7 @@ Small, shippable milestones. Each line is sized to be one issue and one commit.
 
 ## v0.5 — presentation
 
-- [ ] Static HTML report with the graph rendered (no build step)
+- [x] Static HTML report with the graph rendered (no build step)
 - [ ] Rule packs: `--rules ./my-rules.yml`
 - [ ] JSON schema published for `findings.json`
 

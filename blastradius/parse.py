@@ -225,17 +225,132 @@ def is_exposed(binding: dict) -> bool:
     return not (host_ip.startswith("127.") or host_ip in ("localhost", "::1"))
 
 
+def _pod_spec(doc: dict) -> dict:
+    if doc.get("kind") == "Pod":
+        return doc.get("spec") or {}
+    if doc.get("kind") == "CronJob":
+        spec = ((doc.get("spec") or {}).get("jobTemplate") or {}).get("spec") or {}
+        return ((spec.get("template") or {}).get("spec")) or {}
+    return ((doc.get("spec") or {}).get("template") or {}).get("spec") or {}
+
+
+def load_k8s(root: Path) -> dict:
+    """Read Kubernetes manifests: workloads, Services, Secrets."""
+    services, agents, secrets, warnings = {}, {}, {}, []
+    files = sorted(path for path in root.glob("*.y*ml") if path.name not in COMPOSE_NAMES)
+    workloads = []
+    k8s_services = []
+
+    for path in files:
+        try:
+            docs = list(yaml.safe_load_all(path.read_text(encoding="utf-8")))
+        except (yaml.YAMLError, OSError) as exc:
+            warnings.append(f"{path.name}: unreadable ({exc.__class__.__name__})")
+            continue
+        for doc in docs:
+            if not isinstance(doc, dict):
+                continue
+            kind = doc.get("kind")
+            meta = doc.get("metadata") or {}
+            name = meta.get("name") or ""
+            if not name:
+                continue
+
+            if kind == "Secret":
+                keys = list((doc.get("data") or {}).keys()) + list((doc.get("stringData") or {}).keys())
+                write = any(WRITE_HINT.search(key) for key in keys) or bool(WRITE_HINT.search(name))
+                secrets[name] = "write" if write else "read"
+
+            elif kind in ("Deployment", "StatefulSet", "DaemonSet", "ReplicaSet",
+                          "Pod", "Job", "CronJob"):
+                spec = _pod_spec(doc)
+                containers = [c for c in (spec.get("containers") or []) if isinstance(c, dict)]
+                env, refs = {}, []
+                for container in containers:
+                    for item in container.get("env") or []:
+                        if not isinstance(item, dict):
+                            continue
+                        if "value" in item:
+                            env[str(item.get("name") or "")] = str(item.get("value") or "")
+                        ref = ((item.get("valueFrom") or {}).get("secretKeyRef") or {})
+                        if ref.get("name"):
+                            refs.append(str(ref["name"]))
+                    for item in container.get("envFrom") or []:
+                        ref = (item or {}).get("secretRef") or {}
+                        if ref.get("name"):
+                            refs.append(str(ref["name"]))
+                privileged = any((c.get("securityContext") or {}).get("privileged") for c in containers)
+                ports = [str(p.get("containerPort")) for c in containers
+                         for p in (c.get("ports") or []) if p.get("containerPort")]
+                entry = {
+                    "image": str(containers[0].get("image") or "") if containers else "",
+                    "container_name": "",
+                    "network_mode": "host" if spec.get("hostNetwork") else "",
+                    "ports": ports,
+                    "env": env,
+                    "depends_on": [],
+                    "networks": [],
+                    "volumes": [],
+                    "privileged": bool(privileged),
+                    "secret_refs": list(dict.fromkeys(refs)),
+                    "labels": meta.get("labels") or {},
+                    "exposed": False,
+                    "exposure_evidence": "",
+                }
+                annotations = meta.get("annotations") or {}
+                if str(annotations.get("blastradius.io/agent", "")).lower() == "true":
+                    agents[name] = {
+                        "command": "", "args": [], "url": "", "env": env, "headers": {},
+                        "tools": [], "secret_refs": entry["secret_refs"],
+                        "meta": {"privileged": entry["privileged"],
+                                 "network_mode": entry["network_mode"]},
+                    }
+                else:
+                    services[name] = entry
+                workloads.append((name, entry["labels"], entry))
+
+            elif kind == "Service":
+                k8s_services.append(doc)
+
+    for doc in k8s_services:
+        spec = doc.get("spec") or {}
+        service_type = str(spec.get("type") or "ClusterIP")
+        if service_type not in ("NodePort", "LoadBalancer"):
+            continue
+        selector = spec.get("selector") or {}
+        name = (doc.get("metadata") or {}).get("name", "service")
+        for _workload_name, labels, entry in workloads:
+            if selector and all(labels.get(key) == value for key, value in selector.items()):
+                if not entry["exposed"]:
+                    entry["exposed"] = True
+                    entry["exposure_evidence"] = f"k8s: Service {name} type {service_type}"
+
+    return {"services": services, "agents": agents, "secrets": secrets, "warnings": warnings}
+
+
 def build_model(root) -> dict:
     root = Path(root)
     compose_path = find_file(root, COMPOSE_NAMES)
     mcp_path = find_file(root, MCP_NAMES)
-    if not compose_path and not mcp_path:
-        raise FileNotFoundError(f"no docker-compose or mcp config found in {root}")
+    k8s = {"services": {}, "agents": {}, "secrets": {}, "warnings": []}
+    if not compose_path:
+        k8s = load_k8s(root)
+    k8s_file = None
+    if not compose_path:
+        candidates = [p for p in sorted(root.glob("*.y*ml")) if p.name not in COMPOSE_NAMES]
+        k8s_file = str(candidates[0]) if candidates else None
+    if not compose_path and not mcp_path and not k8s_file:
+        raise FileNotFoundError(
+            f"no docker-compose, MCP config or Kubernetes manifests found in {root}"
+        )
 
-    services = load_compose(compose_path) if compose_path else {}
+    services = load_compose(compose_path) if compose_path else k8s["services"]
     agents = load_mcp(mcp_path) if mcp_path else {}
+    agents.update(k8s["agents"])
+    secret_scopes = k8s["secrets"]
 
-    nodes, edges, assets, warnings = [], [], [], []
+    nodes, edges, assets = [], [], []
+    warnings = list(k8s["warnings"])
     seen_edges = set()
 
     def add_node(node_id, node_type, label, meta=None):
@@ -263,6 +378,8 @@ def build_model(root) -> dict:
         add_node(node_id, ntype, name, {
             "image": svc["image"], "ports": svc["ports"],
             "privileged": svc["privileged"], "network_mode": svc["network_mode"],
+            "exposed": svc.get("exposed", False),
+            "exposure_evidence": svc.get("exposure_evidence", ""),
         })
         if ntype == "datastore":
             assets.append({"id": node_id, "value": "high", "reason": f"data store ({svc['image']})"})
@@ -274,6 +391,7 @@ def build_model(root) -> dict:
         add_node(node_id, "agent", name, {
             "command": agent["command"], "url": agent["url"],
             "tools": [t.get("name") for t in agent["tools"] if isinstance(t, dict)],
+            **(agent.get("meta") or {}),
         })
 
     host_map = {}
@@ -306,14 +424,27 @@ def build_model(root) -> dict:
             if host and host in host_map:
                 add_edge(holder_id, host_map[host], "network", f"{source_label}.{env_name}")
 
+    def link_secrets(holder_id, names, source_label):
+        for name in names:
+            scope = secret_scopes.get(name, "read")
+            secret_id = f"secret:{name}"
+            add_node(secret_id, "secret", name, {"scope": scope})
+            add_edge(holder_id, secret_id, "credential",
+                     f"{source_label}.secretRef.{name}", scope=scope)
+            if scope == "write":
+                assets.append({"id": secret_id, "value": "high",
+                               "reason": "write-scoped credential"})
+
     for name, svc in services.items():
         link_env(service_ids[name], svc["env"], f"services.{name}.environment")
+        link_secrets(service_ids[name], svc.get("secret_refs") or [], f"services.{name}")
         for dep in svc["depends_on"]:
             if dep in service_ids:
                 add_edge(service_ids[name], service_ids[dep], "depends_on", "depends_on")
 
     for name, agent in agents.items():
         link_env(agent_ids[name], agent["env"], f"servers.{name}.env")
+        link_secrets(agent_ids[name], agent.get("secret_refs") or [], f"servers.{name}")
         for index, tool in enumerate(agent["tools"]):
             if not isinstance(tool, dict):
                 continue
@@ -347,7 +478,8 @@ def build_model(root) -> dict:
         "hosts": host_map,
         "warnings": warnings,
         "files": {"compose": str(compose_path) if compose_path else None,
-                  "mcp": str(mcp_path) if mcp_path else None},
+                  "mcp": str(mcp_path) if mcp_path else None,
+                  "k8s": k8s_file},
     }
 
 
