@@ -38,6 +38,15 @@ Small, shippable milestones. Each line is sized to be one issue and one commit.
 - [ ] Rule packs: `--rules ./my-rules.yml`
 - [ ] JSON schema published for `findings.json`
 
+## v0.8 — scale controls (Phase 0)
+
+- [x] `.blastradius.yaml`: severity overrides, path ignores, owned/expiring suppressions
+- [x] Group repeated BR-001 pairs into one finding per agent (`--no-group` for full detail)
+- [x] Output cap (`max_findings`, `--max-findings`) with gating unaffected
+- [x] Suppressed/truncated counts in JSON, Markdown, HTML and SARIF
+- [ ] Phase 1: indexed adjacency, shortest paths only for reported findings, content-hash cache
+- [ ] Phase 2: GitHub org scan + cross-repo store
+
 ## Later
 
 - MCP runtime introspection (list tools from a running server)

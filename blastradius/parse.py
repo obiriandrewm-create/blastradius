@@ -232,6 +232,7 @@ def _manifest_files(root: Path):
     return sorted(
         path for path in root.rglob("*.y*ml")
         if path.name not in COMPOSE_NAMES
+        and path.name not in (".blastradius.yaml", ".blastradius.yml")
         and not (SKIP_DIRS & set(path.relative_to(root).parts))
     )
 
@@ -346,7 +347,9 @@ def load_k8s(root: Path) -> dict:
                         })
                 labels = _mapping(meta.get("labels"), path, f"{key}.metadata.labels")
                 annotations = _mapping(meta.get("annotations"), path, f"{key}.metadata.annotations")
-                source = {"file": path.name, "kind": str(kind)}
+                source = {"file": path.name,
+                          "path": str(path.relative_to(root)).replace("\\", "/"),
+                          "kind": str(kind)}
                 entry = {
                     "name": name,
                     "namespace": namespace,

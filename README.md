@@ -6,10 +6,10 @@ Map what your AI agents can actually touch — before an attacker does.
 python -m blastradius scan fixtures/vulnerable
 ```
 
-BlastRadius reads a `docker-compose.yml` and an MCP config, builds the graph of
-agents, tools, services and credentials, and reports every path from a low-trust
-agent to a high-value asset. Every finding has evidence, a MITRE ATT&CK ID, and a
-concrete fix.
+BlastRadius reads a `docker-compose.yml`, an MCP config, or Kubernetes
+manifests, builds the graph of agents, tools, services and credentials, and
+reports every path from a low-trust agent to a high-value asset. Every finding
+has evidence, a MITRE ATT&CK ID, and a concrete fix.
 
 ## Why
 
@@ -39,15 +39,20 @@ python -m blastradius scan . --format html --out out
 Sample output:
 
 ```
-BlastRadius 0.7.0 - fixtures/vulnerable
-  nodes 7  edges 11  findings 10
-  critical 3  high 5  medium 2  low 0
+BlastRadius 0.8.0 - fixtures/vulnerable
+  nodes 7  edges 11  findings 9
+  critical 3  high 4  medium 2  low 0
   SEVERITY  RULE    FINDING                                              PATH
   --------  ------  ---------------------------------------------------  -----------------------------------------
   critical  BR-002  Write credential DB_URL held by support-bot          agent:support-bot -> secret:DB_URL
+  critical  BR-005  Tool cache_set has write permission                  agent:support-bot -> datastore:cache
   critical  BR-005  Tool update_ticket has write permission              agent:support-bot -> datastore:postgres
-  high      BR-001  support-bot can reach postgres                       agent:support-bot -> datastore:postgres
+  high      BR-001  support-bot can reach 2 data stores                  agent:support-bot -> datastore:cache
+  high      BR-002  Write credential DB_URL held by support-agent        service:support-agent -> secret:DB_URL
+  high      BR-003  cache publishes a port on all interfaces             datastore:cache
   high      BR-003  postgres publishes a port on all interfaces          datastore:postgres
+  medium    BR-004  support-bot holds DB_URL in its environment          agent:support-bot -> secret:DB_URL
+  medium    BR-004  support-bot holds OPENAI_API_KEY in its environment  agent:support-bot -> secret:OPENAI_API_KEY
 ```
 
 Outputs land in `out/`:
@@ -61,13 +66,50 @@ Outputs land in `out/`:
 | `report.md` | human-readable report |
 | `report.json` | report metadata + summary |
 
+## Policy and scale controls
+
+Drop a `.blastradius.yaml` in the scan root, or pass `--config`:
+
+```yaml
+severity:
+  BR-003: medium          # re-grade a rule before gating
+ignore:
+  - "legacy/**"           # drop findings from these manifests
+suppress:
+  - rule: BR-004
+    artifact: "mcp.json"
+    path: "agent:dev-bot"
+    reason: "dev-only token, no data access"
+    owner: "@alice"
+    expires: 2027-01-31
+max_findings: 500
+group: true
+group_detail: 10
+```
+
+- `severity`: overrides a rule's grade; the exit code uses the new grade.
+- `ignore`: drops findings whose repo-relative artifact matches the glob.
+- `suppress`: `rule` is required; `artifact`, `path` and `fingerprint` narrow
+  the match. `reason` and `owner` are required. Expired entries are ignored with
+  a warning, so a temporary exception cannot become permanent silently.
+- `group` (default `true`): collapses repeated BR-001 agent/datastore pairs into
+  one finding per agent, with `count`, `targets` and `more_targets`.
+- `max_findings` (default `1000`): caps what reports contain. Gating still sees
+  the full list, so a critical finding cannot be hidden by the cap.
+
+`--no-group` and `--max-findings N` override the file. Suppressed findings are
+absent from every output and from the baseline.
+
+Baseline note: grouping changes BR-001 fingerprints. Regenerate
+`out/findings.json` once after upgrading from 0.7.x.
+
 ## Rules
 
 | Rule | Detects | Severity |
 |---|---|---|
 | BR-001 | An agent can reach a data store (high when a write tool targets it) | high / medium |
 | BR-002 | A write-scoped credential exists in the config | critical (agent) / high (service) |
-| BR-003 | A data store publishes a port on all interfaces | high |
+| BR-003 | A data store is exposed outside its network (all-interface port or NodePort/LoadBalancer Service) | high |
 | BR-004 | An agent holds a secret in its own environment | medium |
 | BR-005 | A tool is declared with write/admin permission | critical |
 | BR-006 | A remote MCP server has no auth credential configured | high |
@@ -81,7 +123,7 @@ permissions:
   security-events: write
 steps:
   - uses: actions/checkout@v4
-  - uses: obiriandrewm-create/blastradius@v0.7.0
+  - uses: obiriandrewm-create/blastradius@v0.8.0
     with:
       path: .
       fail-on: high
@@ -128,7 +170,7 @@ LLM-generated findings. Static analysis only; deterministic output; no network c
 ## Development
 
 ```bash
-python -m pytest -q     # 125 tests
+python -m pytest -q     # 141 tests
 ```
 
 See [ROADMAP.md](ROADMAP.md) for the next milestones.

@@ -7,48 +7,72 @@ from pathlib import Path
 
 from . import __version__
 from .parse import build_model
+from .policy import Policy, apply_policy
 from .report import (finding_fingerprint, load_baseline, to_html, to_json,
                      to_markdown, to_sarif, to_table)
 from .rules import SEVERITY_RANK, evaluate
+
+
+def _positive(value):
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return number
 
 
 def cmd_scan(args):
     root = Path(args.path)
     try:
         model = build_model(root)
+        policy = Policy.load(root, args.config)
     except (FileNotFoundError, ValueError, json.JSONDecodeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
-    findings = evaluate(model)
-    new_findings = findings
+    if args.no_group:
+        policy.group = False
+    if args.max_findings is not None:
+        policy.max_findings = args.max_findings
+
+    result = apply_policy(model, evaluate(model), root, policy)
+    model["warnings"].extend(result.warnings)
+    findings = result.findings
+    new_findings = result.all_findings
     if args.baseline:
         try:
             baseline = load_baseline(args.baseline)
         except (OSError, ValueError, json.JSONDecodeError) as exc:
             print(f"error: baseline: {exc}", file=sys.stderr)
             return 2
-        new_findings = [finding for finding in findings
+        new_findings = [finding for finding in result.all_findings
                         if finding_fingerprint(finding) not in baseline]
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    meta = result.meta()
     written = []
     if args.format in ("all", "sarif"):
         (out / "results.sarif").write_text(
-            json.dumps(to_sarif(model, findings, root), indent=2), encoding="utf-8"
+            json.dumps(to_sarif(model, findings, root, meta), indent=2), encoding="utf-8"
         )
         written.append("results.sarif")
     if args.format in ("all", "html"):
-        (out / "report.html").write_text(to_html(model, findings, root), encoding="utf-8")
+        (out / "report.html").write_text(
+            to_html(model, findings, root, meta), encoding="utf-8"
+        )
         written.append("report.html")
     if args.format == "all":
         (out / "findings.json").write_text(json.dumps(findings, indent=2), encoding="utf-8")
         (out / "graph.json").write_text(
-            json.dumps({"nodes": model["nodes"], "edges": model["edges"], "assets": model["assets"]}, indent=2),
+            json.dumps({"nodes": model["nodes"], "edges": model["edges"],
+                        "assets": model["assets"]}, indent=2),
             encoding="utf-8",
         )
-        (out / "report.json").write_text(json.dumps(to_json(model, findings, root), indent=2), encoding="utf-8")
-        (out / "report.md").write_text(to_markdown(model, findings, root), encoding="utf-8")
+        (out / "report.json").write_text(
+            json.dumps(to_json(model, findings, root, meta), indent=2), encoding="utf-8"
+        )
+        (out / "report.md").write_text(
+            to_markdown(model, findings, root, meta), encoding="utf-8"
+        )
         written += ["findings.json", "graph.json", "report.json", "report.md"]
 
     counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
@@ -57,8 +81,13 @@ def cmd_scan(args):
 
     if not args.quiet:
         print(f"BlastRadius {__version__} - {root}")
-        print(f"  nodes {len(model['nodes'])}  edges {len(model['edges'])}  findings {len(findings)}")
-        print(f"  critical {counts['critical']}  high {counts['high']}  medium {counts['medium']}  low {counts['low']}")
+        shown = (f"{len(findings)} of {result.total}" if result.truncated
+                 else f"{len(findings)}")
+        print(f"  nodes {len(model['nodes'])}  edges {len(model['edges'])}  findings {shown}")
+        print(f"  critical {counts['critical']}  high {counts['high']}  "
+              f"medium {counts['medium']}  low {counts['low']}")
+        if result.suppressed or result.truncated:
+            print(f"  suppressed {result.suppressed}  truncated {result.truncated}")
         if args.baseline:
             print(f"  new since baseline: {len(new_findings)}")
         for warning in model["warnings"]:
@@ -69,8 +98,7 @@ def cmd_scan(args):
     if args.fail_on == "none":
         return 0
     threshold = SEVERITY_RANK[args.fail_on]
-    gate = new_findings if args.baseline else findings
-    return 1 if any(SEVERITY_RANK[f["severity"]] >= threshold for f in gate) else 0
+    return 1 if any(SEVERITY_RANK[f["severity"]] >= threshold for f in new_findings) else 0
 
 
 def main(argv=None):
@@ -84,7 +112,14 @@ def main(argv=None):
                       help="all: every report; sarif: results.sarif; html: report.html")
     scan.add_argument("--fail-on", choices=["none", "low", "medium", "high", "critical"], default="high")
     scan.add_argument("--baseline", default=None,
-                      help="findings.json or report.json from a previous run; only new findings fail the gate")
+                      help="findings.json or report.json from a previous run; "
+                           "only new findings fail the gate")
+    scan.add_argument("--config", default=None,
+                      help="policy file; defaults to .blastradius.yaml in the scan root")
+    scan.add_argument("--no-group", action="store_true",
+                      help="keep every BR-001 agent/datastore pair instead of grouping")
+    scan.add_argument("--max-findings", type=_positive, default=None,
+                      help="cap findings written to reports (default 1000; gating is unaffected)")
     scan.add_argument("--quiet", action="store_true")
     scan.set_defaults(func=cmd_scan)
     args = parser.parse_args(argv)

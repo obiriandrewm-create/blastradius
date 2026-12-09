@@ -90,8 +90,8 @@ def _artifact(model, finding, root) -> str:
     if path:
         node = next((n for n in model["nodes"] if n["id"] == path[0]), None)
         source = ((node or {}).get("meta") or {}).get("source") or {}
-        if source.get("file"):
-            return str(source["file"]).replace("\\", "/")
+        if source.get("path") or source.get("file"):
+            return str(source.get("path") or source["file"]).replace("\\", "/")
     evidence = " ".join(finding.get("evidence") or [])
     files = model.get("files") or {}
     name = files.get("mcp") if ("servers." in evidence or "mcp:" in evidence) else files.get("compose")
@@ -102,7 +102,12 @@ def _artifact(model, finding, root) -> str:
         return name.replace("\\", "/")
 
 
-def to_sarif(model, findings, root):
+def artifact_for(model, finding, root) -> str:
+    """Repo-relative artifact for a finding, for ignores and SARIF URIs."""
+    return _artifact(model, finding, root)
+
+
+def to_sarif(model, findings, root, meta=None):
     rule_ids = sorted(RULE_INFO)
     rules = []
     rule_index = {}
@@ -142,19 +147,22 @@ def to_sarif(model, findings, root):
             },
         })
 
+    run = {
+        "tool": {"driver": {
+            "name": "BlastRadius",
+            "informationUri": "https://github.com/obiriandrewm-create/blastradius",
+            "semanticVersion": _version(),
+            "rules": rules,
+        }},
+        "invocations": [{"executionSuccessful": True}],
+        "results": results,
+    }
+    if meta:
+        run["properties"] = dict(meta)
     return {
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
         "version": "2.1.0",
-        "runs": [{
-            "tool": {"driver": {
-                "name": "BlastRadius",
-                "informationUri": "https://github.com/obiriandrewm-create/blastradius",
-                "semanticVersion": _version(),
-                "rules": rules,
-            }},
-            "invocations": [{"executionSuccessful": True}],
-            "results": results,
-        }],
+        "runs": [run],
     }
 
 
@@ -171,11 +179,14 @@ def _counts(findings):
     return counts
 
 
-def to_json(model, findings, root):
+def to_json(model, findings, root, meta=None):
+    summary = _counts(findings)
+    if meta:
+        summary.update(meta)
     return {
         "version": 1,
         "input": str(root),
-        "summary": _counts(findings),
+        "summary": summary,
         "findings": findings,
         "graph": {
             "nodes": model["nodes"],
@@ -186,7 +197,7 @@ def to_json(model, findings, root):
     }
 
 
-def to_html(model, findings, root) -> str:
+def to_html(model, findings, root, meta=None) -> str:
     """Self-contained HTML report with an inline SVG graph. No JS, no network."""
     import html
     from datetime import datetime, timezone
@@ -261,6 +272,10 @@ def to_html(model, findings, root) -> str:
     if display_root.startswith(".."):
         display_root = Path(root).name
     generated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    note = ""
+    if meta:
+        note = (f'\n  <p class="muted">Suppressed by policy: {meta.get("suppressed", 0)}'
+                f' · Truncated by cap: {meta.get("truncated", 0)}</p>')
     empty = '<p class="muted">No findings.</p>' if not cards else ""
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -308,7 +323,7 @@ def to_html(model, findings, root) -> str:
 <body><main>
 <header>
   <h1>BlastRadius report</h1>
-  <p class="muted">Input: <code>{html.escape(display_root)}</code> · Generated {generated}</p>
+  <p class="muted">Input: <code>{html.escape(display_root)}</code> · Generated {generated}</p>{note}
 </header>
 <section class="stats">
   <div class="stat">Total<b>{counts['total']}</b></div>
@@ -333,7 +348,7 @@ def to_html(model, findings, root) -> str:
 </main></body></html>"""
 
 
-def to_markdown(model, findings, root):
+def to_markdown(model, findings, root, meta=None):
     counts = _counts(findings)
     lines = [
         "# BlastRadius report",
@@ -353,6 +368,11 @@ def to_markdown(model, findings, root):
         f"Graph: {len(model['nodes'])} nodes, {len(model['edges'])} edges, "
         f"{len(model['assets'])} high-value assets.",
         "",
+    ]
+    if meta:
+        lines += [f"Suppressed by policy: {meta.get('suppressed', 0)}. "
+                  f"Truncated by output cap: {meta.get('truncated', 0)}.", ""]
+    lines += [
         "## Findings",
         "",
     ]
