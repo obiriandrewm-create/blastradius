@@ -7,7 +7,8 @@ from pathlib import Path
 def _git(root, *args):
     command = ["git", "-C", str(root), *args]
     try:
-        proc = subprocess.run(command, capture_output=True, text=True, timeout=60)
+        proc = subprocess.run(command, capture_output=True, text=True,
+                              encoding="utf-8", errors="surrogateescape", timeout=60)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ValueError(f"git diff failed: {exc.__class__.__name__}") from exc
     if proc.returncode != 0:
