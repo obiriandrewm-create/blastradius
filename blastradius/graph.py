@@ -10,6 +10,45 @@ def adjacency(model):
     return adj
 
 
+def edge_index(model):
+    """Adjacency with the edge object kept, built once per scan."""
+    adj = {}
+    for edge in model["edges"]:
+        adj.setdefault(edge["from"], []).append(edge)
+    return adj
+
+
+def reachable_tree(model, src):
+    """BFS tree from ``src``: node -> (parent, edge_that_reached_it)."""
+    adj = edge_index(model)
+    tree = {src: (None, None)}
+    queue = deque([src])
+    while queue:
+        node = queue.popleft()
+        for edge in adj.get(node, []):
+            nxt = edge["to"]
+            if nxt in tree:
+                continue
+            tree[nxt] = (node, edge)
+            queue.append(nxt)
+    return tree
+
+
+def path_from_tree(tree, dst):
+    """Shortest path and its edge labels from a :func:`reachable_tree`."""
+    path, labels = [], []
+    node = dst
+    while node is not None:
+        parent, edge = tree[node]
+        path.append(node)
+        if edge is not None and edge.get("label"):
+            labels.append(edge["label"])
+        node = parent
+    path.reverse()
+    labels.reverse()
+    return path, labels
+
+
 def shortest_path(model, src, dst):
     if src == dst:
         return [src]
@@ -33,14 +72,13 @@ def shortest_path(model, src, dst):
 
 def reachable(model, src):
     adj = adjacency(model)
-    seen = {}
-    queue = deque([(src, 0)])
-    seen[src] = 0
+    seen = {src: 0}
+    queue = deque([src])
     while queue:
-        node, dist = queue.popleft()
+        node = queue.popleft()
         for nxt in adj.get(node, []):
             if nxt in seen:
                 continue
-            seen[nxt] = dist + 1
-            queue.append((nxt, dist + 1))
+            seen[nxt] = seen[node] + 1
+            queue.append(nxt)
     return seen

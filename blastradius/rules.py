@@ -2,7 +2,7 @@
 
 from urllib.parse import parse_qs, urlsplit
 
-from .graph import reachable, shortest_path
+from .graph import path_from_tree, reachable_tree
 from .parse import _is_secret as is_secret, is_exposed, port_bindings
 
 SEVERITY_RANK = {"low": 1, "medium": 2, "high": 3, "critical": 4}
@@ -73,7 +73,19 @@ def evaluate(model):
     findings = []
     agents = _nodes(model, "agent")
     datastores = _nodes(model, "datastore")
-    reached_by = {agent["id"]: reachable(model, agent["id"]) for agent in agents}
+    trees = {agent["id"]: reachable_tree(model, agent["id"]) for agent in agents}
+    reached_by = {agent_id: set(tree) for agent_id, tree in trees.items()}
+    pair_labels = {}
+    for edge in model["edges"]:
+        if edge.get("label"):
+            pair_labels.setdefault((edge["from"], edge["to"]), []).append(edge["label"])
+    hosts = model.get("hosts", {})
+    write_creds = {}
+    for edge in model["edges"]:
+        if edge["type"] == "credential" and edge.get("scope") == "write":
+            datastore_id = hosts.get(edge.get("host") or "")
+            if datastore_id:
+                write_creds.setdefault(edge["from"], set()).add(datastore_id)
 
     # BR-001: an agent can reach a data store
     for agent in agents:
@@ -82,19 +94,10 @@ def evaluate(model):
         for ds in datastores:
             if ds["id"] not in reached:
                 continue
-            path = shortest_path(model, agent["id"], ds["id"]) or [agent["id"], ds["id"]]
-            hosts = model.get("hosts", {})
-            write = ds["id"] in write_targets or any(
-                edge["from"] == agent["id"] and edge["type"] == "credential"
-                and edge.get("scope") == "write"
-                and hosts.get(edge.get("host") or "") == ds["id"]
-                for edge in model["edges"]
-            )
-            labels = []
-            for src, dst in zip(path, path[1:]):
-                for edge in model["edges"]:
-                    if edge["from"] == src and edge["to"] == dst and edge.get("label"):
-                        labels.append(edge["label"])
+            path = path_from_tree(trees[agent["id"]], ds["id"])[0]
+            write = ds["id"] in write_targets or ds["id"] in write_creds.get(agent["id"], ())
+            labels = [label for pair in zip(path, path[1:])
+                      for label in pair_labels.get(pair, [])]
             evidence = [f"config: {label}" for label in dict.fromkeys(labels)]
             evidence.append(_evidence_for(ds, "image", ds["meta"].get("image", "")))
             if len(evidence) == 1:
@@ -189,8 +192,11 @@ def evaluate(model):
             target = (tool.get("targets") or [None])[0]
             path = [agent["id"]]
             if target:
-                path = shortest_path(model, agent["id"], f"service:{target}") or \
-                    shortest_path(model, agent["id"], f"datastore:{target}") or path + [target]
+                tree = trees[agent["id"]]
+                node_id = next((candidate for candidate in
+                                (f"service:{target}", f"datastore:{target}")
+                                if candidate in tree), None)
+                path = (path_from_tree(tree, node_id)[0] if node_id else path + [target])
             findings.append(_finding(
                 "BR-005",
                 f"Tool {tool.get('name', index)} has {perm} permission",
@@ -229,7 +235,7 @@ def evaluate(model):
                 continue
             if (node.get("meta") or {}).get("network_mode") != "host":
                 continue
-            path = shortest_path(model, agent["id"], node["id"]) or [agent["id"], node["id"]]
+            path = path_from_tree(trees[agent["id"]], node["id"])[0]
             findings.append(_finding(
                 "BR-007",
                 f"{node['label']} uses host networking on {agent['label']}'s path",
@@ -249,7 +255,7 @@ def evaluate(model):
                 continue
             if not (node.get("meta") or {}).get("privileged"):
                 continue
-            path = shortest_path(model, agent["id"], node["id"]) or [agent["id"], node["id"]]
+            path = path_from_tree(trees[agent["id"]], node["id"])[0]
             findings.append(_finding(
                 "BR-008",
                 f"{node['label']} runs privileged on {agent['label']}'s path",

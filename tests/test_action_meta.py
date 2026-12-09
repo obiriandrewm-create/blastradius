@@ -10,7 +10,7 @@ def test_action_metadata():
     assert action["runs"]["using"] == "composite"
     assert action["name"] == "BlastRadius"
     assert set(action["inputs"]) == {"path", "out", "fail-on", "baseline", "config",
-                                     "python-version"}
+                                     "changed-since", "python-version"}
     assert "steps.scan.outputs.sarif" in action["outputs"]["sarif-file"]["value"]
 
 

@@ -246,16 +246,25 @@ def _artifact_match(artifact, pattern):
     return bool(_glob_regex(pattern).match(artifact))
 
 
-def _finding_artifacts(model, finding, root):
+def _finding_artifacts(model, finding, root, nodes=None):
     """Every file that declares a node on the finding's path."""
-    artifacts = [artifact_for(model, finding, root)]
-    nodes = {node["id"]: node for node in model["nodes"]}
+    nodes = nodes or {node["id"]: node for node in model["nodes"]}
+    artifacts = [artifact_for(model, finding, root, nodes)]
     for node_id in finding.get("path") or []:
         node = nodes.get(node_id)
         source = ((node or {}).get("meta") or {}).get("source") or {}
         if source.get("path") or source.get("file"):
             artifacts.append(str(source.get("path") or source["file"]).replace("\\", "/"))
     return list(dict.fromkeys(artifacts))
+
+
+def filter_changed(model, findings, root, changed):
+    """Keep findings that touch at least one changed file."""
+    nodes = {node["id"]: node for node in model["nodes"]}
+    changed = {str(item).replace("\\", "/") for item in changed}
+    return [finding for finding in findings
+            if any(artifact in changed
+                   for artifact in _finding_artifacts(model, finding, root, nodes))]
 
 
 def _match_suppression(finding, alternate, artifacts, rules):
@@ -354,8 +363,9 @@ def apply_policy(model, findings, root, policy=None, fail_on=None):
 
     kept, suppressed, ignored = [], 0, 0
     matched = set()
+    nodes = {node["id"]: node for node in model["nodes"]}
     for finding in findings:
-        artifacts = _finding_artifacts(model, finding, root)
+        artifacts = _finding_artifacts(model, finding, root, nodes)
         if any(_artifact_match(artifact, pattern)
                for pattern in policy.ignore for artifact in artifacts):
             ignored += 1

@@ -26,6 +26,10 @@ inputs:
     description: "Policy file path; empty uses .blastradius.yaml in the scanned tree"
     required: false
     default: ""
+  changed-since:
+    description: "Only report findings touching files changed against this git ref"
+    required: false
+    default: ""
   python-version:
     description: "Python version to install BlastRadius with"
     required: false
@@ -56,6 +60,7 @@ runs:
         BR_FAIL: ${{ inputs.fail-on }}
         BR_BASELINE: ${{ inputs.baseline }}
         BR_CONFIG: ${{ inputs.config }}
+        BR_CHANGED: ${{ inputs.changed-since }}
       run: |
         # inputs are passed through env and quoted, never interpolated into the script
         set +e
@@ -65,6 +70,9 @@ runs:
         fi
         if [ -n "$BR_CONFIG" ]; then
           args+=(--config "$BR_CONFIG")
+        fi
+        if [ -n "$BR_CHANGED" ]; then
+          args+=(--changed-since "$BR_CHANGED")
         fi
         python -m blastradius "${args[@]}"
         code=$?

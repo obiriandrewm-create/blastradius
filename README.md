@@ -39,7 +39,7 @@ python -m blastradius scan . --format html --out out
 Sample output:
 
 ```
-BlastRadius 0.8.1 - fixtures/vulnerable
+BlastRadius 0.9.0 - fixtures/vulnerable
   nodes 7  edges 11  findings 9
   critical 3  high 4  medium 2  low 0
   SEVERITY  RULE    FINDING                                              PATH
@@ -115,6 +115,17 @@ Baseline note: identity is rule + severity + subject + path. Grouping alone no
 longer looks like a new finding; a severity override does change the
 fingerprint. For a capped run, baseline against `out/findings.all.json`.
 
+## Performance and PR mode
+
+- Reachability is computed once per agent and shortest paths come from that BFS
+  tree. Measured: 12,000 agent/datastore pairs on 1,341 nodes in ~4s; 100,000
+  pairs on 1,501 nodes in ~27s with a 4.4 MB output.
+- `--changed-since origin/main` reports only findings that touch a file changed
+  against that git ref. It is a report filter, not a diff of findings.
+- Input caps: 2 MB per file, 500 YAML documents per manifest, 2,000 manifests
+  per scan. Oversized compose/MCP files exit 2; oversized or extra manifests are
+  skipped with a warning.
+
 ## Rules
 
 | Rule | Detects | Severity |
@@ -147,7 +158,8 @@ steps:
 
 Inputs: `path` (default `.`), `out` (default `out`), `fail-on` (default `high`),
 `baseline` (default empty), `config` (default empty; otherwise `.blastradius.yaml`
-in the scanned tree), `python-version` (default `3.12`). Output: `sarif-file`.
+in the scanned tree), `changed-since` (default empty), `python-version` (default
+`3.12`). Output: `sarif-file`.
 
 ## In CI
 
@@ -183,7 +195,7 @@ LLM-generated findings. Static analysis only; deterministic output; no network c
 ## Development
 
 ```bash
-python -m pytest -q     # 201 tests
+python -m pytest -q     # 207 tests
 ```
 
 See [ROADMAP.md](ROADMAP.md) for the next milestones.

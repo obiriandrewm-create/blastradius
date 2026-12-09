@@ -6,8 +6,9 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from .changed import changed_files
 from .parse import build_model
-from .policy import Policy, apply_policy
+from .policy import Policy, apply_policy, filter_changed
 from .report import (finding_fingerprint, load_baseline, to_html, to_json,
                      to_markdown, to_sarif, to_table)
 from .rules import SEVERITY_RANK, evaluate
@@ -34,7 +35,18 @@ def cmd_scan(args):
     if args.max_findings is not None:
         policy.max_findings = args.max_findings
 
-    result = apply_policy(model, evaluate(model), root, policy, fail_on=args.fail_on)
+    raw_findings = evaluate(model)
+    changed_count = 0
+    if args.changed_since:
+        try:
+            changed = changed_files(root, args.changed_since)
+        except (OSError, ValueError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        changed_count = len(changed)
+        raw_findings = filter_changed(model, raw_findings, root, changed)
+
+    result = apply_policy(model, raw_findings, root, policy, fail_on=args.fail_on)
     model["warnings"].extend(result.warnings)
     findings = result.findings
     new_findings = result.all_findings
@@ -91,6 +103,8 @@ def cmd_scan(args):
         if result.suppressed or result.ignored or result.truncated:
             print(f"  suppressed {result.suppressed}  ignored {result.ignored}  "
                   f"truncated {result.truncated}")
+        if args.changed_since:
+            print(f"  changed since {args.changed_since}: {changed_count} files")
         if meta.get("policy"):
             policy_info = meta["policy"]
             print(f"  policy: {policy_info['path']} "
@@ -130,6 +144,8 @@ def main(argv=None):
                       help="keep every BR-001 agent/datastore pair instead of grouping")
     scan.add_argument("--max-findings", type=_positive, default=None,
                       help="cap findings written to reports (default 1000; gating is unaffected)")
+    scan.add_argument("--changed-since", default=None,
+                      help="report only findings that touch files changed against this git ref")
     scan.add_argument("--quiet", action="store_true")
     scan.set_defaults(func=cmd_scan)
     args = parser.parse_args(argv)

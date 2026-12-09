@@ -86,10 +86,12 @@ def to_table(findings) -> str:
     return "\n".join(lines)
 
 
-def _artifact(model, finding, root) -> str:
+def _artifact(model, finding, root, nodes=None) -> str:
     path = finding.get("path") or []
     if path:
-        node = next((n for n in model["nodes"] if n["id"] == path[0]), None)
+        node = (nodes or {}).get(path[0])
+        if node is None and not nodes:
+            node = next((n for n in model["nodes"] if n["id"] == path[0]), None)
         source = ((node or {}).get("meta") or {}).get("source") or {}
         if source.get("path") or source.get("file"):
             return str(source.get("path") or source["file"]).replace("\\", "/")
@@ -103,9 +105,9 @@ def _artifact(model, finding, root) -> str:
         return name.replace("\\", "/")
 
 
-def artifact_for(model, finding, root) -> str:
+def artifact_for(model, finding, root, nodes=None) -> str:
     """Repo-relative artifact for a finding, for ignores and SARIF URIs."""
-    return _artifact(model, finding, root)
+    return _artifact(model, finding, root, nodes)
 
 
 def to_sarif(model, findings, root, meta=None):

@@ -2,6 +2,7 @@
 
 import json
 import re
+from itertools import islice
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -24,6 +25,17 @@ WRITE_USER = re.compile(r"(write|admin|root|owner|super)", re.I)
 CREDS_IN_VALUE = re.compile(r"(?i)(password|passwd|pwd)\s*[\"']?\s*[:=]")
 DSN_USER = re.compile(r"(?i)(?:user|username)=([^&;\s]+)")
 DSN_HOST = re.compile(r"(?i)(?:^|[\s;])host=([^\s;&]+)")
+
+
+MAX_FILE_BYTES = 2_000_000
+MAX_DOCS = 500
+MAX_MANIFESTS = 2000
+
+
+def _read_text(path: Path) -> str:
+    if path.stat().st_size > MAX_FILE_BYTES:
+        raise ValueError(f"{path.name}: larger than {MAX_FILE_BYTES} bytes")
+    return path.read_text(encoding="utf-8")
 
 
 def find_file(root: Path, names):
@@ -50,7 +62,7 @@ def normalize_env(env) -> dict:
 
 def load_compose(path: Path) -> dict:
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        data = yaml.safe_load(_read_text(path))
     except yaml.YAMLError as exc:
         raise ValueError(f"{path.name}: invalid YAML ({exc.__class__.__name__})") from exc
     if data is None:
@@ -107,7 +119,7 @@ def load_compose(path: Path) -> dict:
 
 
 def load_mcp(path: Path) -> dict:
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(_read_text(path))
     if not isinstance(data, dict):
         raise ValueError(f"{path.name}: top level must be an object")
     servers = data.get("mcpServers") or data.get("servers") or {}
@@ -276,12 +288,24 @@ def load_k8s(root: Path) -> dict:
     k8s_services = []
     ignored = set()
 
+    if len(files) > MAX_MANIFESTS:
+        warnings.append(f"only the first {MAX_MANIFESTS} manifests scanned "
+                        f"({len(files)} found)")
+        files = files[:MAX_MANIFESTS]
+
     for path in files:
+        if path.stat().st_size > MAX_FILE_BYTES:
+            warnings.append(f"{path.name}: skipped (larger than {MAX_FILE_BYTES} bytes)")
+            continue
         try:
-            docs = list(yaml.safe_load_all(path.read_text(encoding="utf-8")))
+            docs = list(islice(yaml.safe_load_all(path.read_text(encoding="utf-8")),
+                               MAX_DOCS + 1))
         except (yaml.YAMLError, OSError) as exc:
             warnings.append(f"{path.name}: unreadable ({exc.__class__.__name__})")
             continue
+        if len(docs) > MAX_DOCS:
+            warnings.append(f"{path.name}: only the first {MAX_DOCS} documents scanned")
+            docs = docs[:MAX_DOCS]
         for doc in docs:
             if not isinstance(doc, dict):
                 continue
