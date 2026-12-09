@@ -89,3 +89,26 @@ runs as plain tests.
 | R3-12 | nit | Unsupported kinds warn once; `hostNetwork` must be boolean `true`; long labels get an ellipsis. | review probes |
 | R3-13 | nit | README sample output, action tag/description, and test counts refreshed. | — |
 
+## Review #4 fixes (0.8.1)
+
+All findings in [REVIEW-4.md](REVIEW-4.md) are addressed; `tests/test_review4.py`
+now runs as plain tests.
+
+| ID | Sev | Fix | Test |
+|---|---|---|---|
+| R4-1 | major | Empty `artifact` / `fingerprint` / `path` values are rejected instead of silently widening a suppression to the whole rule. | `test_empty_artifact_string_is_rejected`, `test_empty_path_list_is_rejected`, `test_empty_fingerprint_is_rejected` |
+| R4-2 | major | A suppression fingerprint from report.json/SARIF matches even with a severity override; unmatched suppressions warn. | `test_suppression_accepts_the_fingerprint_the_report_shows`, `test_unmatched_suppression_warns` |
+| R4-3 | major | Segment-aware glob dialect: `*`/`?` never cross `/`, `**/` matches any depth, `deploy/*` no longer hides nested files. | `test_star_glob_does_not_cross_directories` |
+| R4-4 | major | Policy provenance in console, `report.json` (`policy` with sha256) and SARIF `run.properties`; Action gains a `config` input. | `test_policy_source_and_effect_are_recorded` |
+| R4-5 | minor | Impossible dates raise `PolicyError` with the field message (timestamp resolver disabled). | `test_impossible_yaml_date_raises_policy_error` |
+| R4-6 | minor | Ignored findings are counted as `ignored` in meta, console, HTML, Markdown, report.json and SARIF. | `test_ignored_findings_are_counted_in_meta` |
+| R4-7 | minor | The cap trims only below `--fail-on`; `findings_total` is the pre-cap count, `total` the shown count; SARIF gets an omitted-findings notification. | `test_cap_does_not_drop_critical_findings_from_reports`, `test_cap_truncates_only_below_the_gate` |
+| R4-8 | minor | `findings.all.json` carries the uncapped list and converges as a baseline. | `test_findings_all_json_converges_when_capped` |
+| R4-9 | minor | Group targets are `{name, severity}` objects; evidence states the write/read split. | `test_group_targets_carry_their_severity` |
+| R4-10 | minor | Fingerprint uses a stable `subject` (tool name) and ignores the title, so suppressing a pair does not re-identify the survivor. | `test_suppressing_one_pair_keeps_the_surviving_pair_identity` |
+| R4-11 | minor | Ignore and suppression artifact matching consider every file on the finding's path. | `test_ignoring_a_manifest_drops_findings_that_use_its_nodes` |
+| R4-12 | nit | Two policy files warn; `.yaml` wins. | `test_two_policy_files_warn` |
+| R4-13 | nit | Duplicate YAML keys raise instead of last-wins. | `test_duplicate_policy_keys_are_rejected` |
+| R4-14 | nit | `expires` is documented as inclusive local date; `Policy.path` now feeds provenance. | review probes |
+| R4-15 | nit | README sample table rule corrected to the exact 42-dash line. | README comparison |
+

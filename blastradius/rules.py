@@ -59,11 +59,14 @@ def _write_targets(model, agent_id):
     return ids
 
 
-def _finding(rule, title, severity, evidence, path, why, fix, mitre):
-    return {
+def _finding(rule, title, severity, evidence, path, why, fix, mitre, subject=None):
+    finding = {
         "rule": rule, "title": title, "severity": severity,
         "evidence": evidence, "path": path, "why": why, "fix": fix, "mitre": mitre,
     }
+    if subject is not None:
+        finding["subject"] = subject
+    return finding
 
 
 def evaluate(model):
@@ -197,6 +200,7 @@ def evaluate(model):
                 "A write-capable tool turns any prompt injection into a data-modifying action.",
                 "Split into read and write tools; require explicit approval before the write tool runs.",
                 "T1565.001",
+                subject=str(tool.get("name", index)),
             ))
 
     # BR-006: remote MCP server without auth

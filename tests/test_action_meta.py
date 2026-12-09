@@ -9,7 +9,8 @@ def test_action_metadata():
     action = yaml.safe_load((ROOT / "action.yml").read_text(encoding="utf-8"))
     assert action["runs"]["using"] == "composite"
     assert action["name"] == "BlastRadius"
-    assert set(action["inputs"]) == {"path", "out", "fail-on", "baseline", "python-version"}
+    assert set(action["inputs"]) == {"path", "out", "fail-on", "baseline", "config",
+                                     "python-version"}
     assert "steps.scan.outputs.sarif" in action["outputs"]["sarif-file"]["value"]
 
 

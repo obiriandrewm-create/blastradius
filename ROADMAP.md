@@ -44,6 +44,7 @@ Small, shippable milestones. Each line is sized to be one issue and one commit.
 - [x] Group repeated BR-001 pairs into one finding per agent (`--no-group` for full detail)
 - [x] Output cap (`max_findings`, `--max-findings`) with gating unaffected
 - [x] Suppressed/truncated counts in JSON, Markdown, HTML and SARIF
+- [x] 0.8.1: glob dialect, suppression precision, policy provenance, cap protects gating findings
 - [ ] Phase 1: indexed adjacency, shortest paths only for reported findings, content-hash cache
 - [ ] Phase 2: GitHub org scan + cross-repo store
 

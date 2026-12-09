@@ -255,7 +255,7 @@ def test_grouping_collapses_pairs_keeping_worst_member(project):
     group = groups[0]
     assert group["count"] == 2
     assert group["more_targets"] == 0
-    assert set(group["targets"]) == {"pg", "cache"}
+    assert {target["name"] for target in group["targets"]} == {"pg", "cache"}
     assert group["severity"] == max(
         (finding for finding in raw if finding["rule"] == "BR-001"),
         key=lambda finding: {"low": 1, "medium": 2, "high": 3, "critical": 4}[finding["severity"]],
@@ -276,7 +276,6 @@ def test_no_group_output_matches_the_ungrouped_rules_output(project):
 # R4-1 empty narrowing fields must not widen a suppression
 # --------------------------------------------------------------------------- #
 
-@pytest.mark.xfail(strict=True, reason="R4-1: artifact:'' is accepted and suppresses the whole rule")
 def test_empty_artifact_string_is_rejected(project):
     (project / ".blastradius.yaml").write_text(
         "suppress:\n  - rule: BR-004\n    artifact: \"\"\n    reason: r\n    owner: \"@z\"\n")
@@ -284,7 +283,6 @@ def test_empty_artifact_string_is_rejected(project):
         Policy.load(project)
 
 
-@pytest.mark.xfail(strict=True, reason="R4-1: path: [] is accepted and suppresses the whole rule")
 def test_empty_path_list_is_rejected(project):
     (project / ".blastradius.yaml").write_text(
         "suppress:\n  - rule: BR-004\n    path: []\n    reason: r\n    owner: \"@z\"\n")
@@ -292,7 +290,6 @@ def test_empty_path_list_is_rejected(project):
         Policy.load(project)
 
 
-@pytest.mark.xfail(strict=True, reason="R4-1: fingerprint:'' is accepted and suppresses the whole rule")
 def test_empty_fingerprint_is_rejected(project):
     (project / ".blastradius.yaml").write_text(
         "suppress:\n  - rule: BR-004\n    fingerprint: \"\"\n    reason: r\n    owner: \"@z\"\n")
@@ -304,8 +301,6 @@ def test_empty_fingerprint_is_rejected(project):
 # R4-2 fingerprints in reports must be usable in suppressions
 # --------------------------------------------------------------------------- #
 
-@pytest.mark.xfail(strict=True,
-                   reason="R4-2: suppression matches pre-override findings, reports expose post-override")
 def test_suppression_accepts_the_fingerprint_the_report_shows(project):
     root = write_project(project, compose=EXPOSED, mcp=MCP)
     (root / ".blastradius.yaml").write_text("severity:\n  BR-003: medium\n")
@@ -321,7 +316,6 @@ def test_suppression_accepts_the_fingerprint_the_report_shows(project):
     assert result.suppressed == 1
 
 
-@pytest.mark.xfail(strict=True, reason="R4-2: a suppression that matches nothing is silent")
 def test_unmatched_suppression_warns(project):
     (project / ".blastradius.yaml").write_text(
         "suppress:\n  - rule: BR-004\n    fingerprint: \"0000000000000000\"\n"
@@ -336,7 +330,6 @@ def test_unmatched_suppression_warns(project):
 # R4-3 glob dialect: `*` must not cross a directory separator
 # --------------------------------------------------------------------------- #
 
-@pytest.mark.xfail(strict=True, reason="R4-3: fnmatch lets '*' cross '/' so deploy/* ignores nested files")
 def test_star_glob_does_not_cross_directories(tmp_path):
     (tmp_path / "deploy" / "prod").mkdir(parents=True)
     (tmp_path / "deploy" / "prod" / "app.yaml").write_text(NESTED_LEGACY)
@@ -350,7 +343,6 @@ def test_star_glob_does_not_cross_directories(tmp_path):
 # R4-4 the policy source and its effect must be visible in the output
 # --------------------------------------------------------------------------- #
 
-@pytest.mark.xfail(strict=True, reason="R4-4: nothing records that a policy file changed the verdict")
 def test_policy_source_and_effect_are_recorded(project):
     (project / ".blastradius.yaml").write_text(
         "severity:\n  BR-003: low\n"
@@ -368,7 +360,6 @@ def test_policy_source_and_effect_are_recorded(project):
 # R4-5 impossible dates must raise PolicyError, not leak a bare ValueError
 # --------------------------------------------------------------------------- #
 
-@pytest.mark.xfail(strict=True, reason="R4-5: yaml timestamp construction raises a bare ValueError")
 def test_impossible_yaml_date_raises_policy_error(project):
     (project / ".blastradius.yaml").write_text(
         "suppress:\n  - rule: BR-004\n    reason: r\n    owner: \"@z\"\n"
@@ -381,19 +372,17 @@ def test_impossible_yaml_date_raises_policy_error(project):
 # R4-6 ignored findings must be counted somewhere
 # --------------------------------------------------------------------------- #
 
-@pytest.mark.xfail(strict=True, reason="R4-6: ignore drops findings with no 'ignored' count in meta")
 def test_ignored_findings_are_counted_in_meta(project):
     (project / ".blastradius.yaml").write_text('ignore:\n  - "mcp.json"\n')
     model = build_model(project)
     result = apply_policy(model, evaluate(model), project, Policy.load(project))
-    assert result.meta()["ignored"] == 2
+    assert result.meta()["ignored"] == 3  # 2 BR-001 pairs + 1 BR-004, all from mcp.json
 
 
 # --------------------------------------------------------------------------- #
 # R4-7 the cap must not drop findings at or above the gate threshold
 # --------------------------------------------------------------------------- #
 
-@pytest.mark.xfail(strict=True, reason="R4-7: cap 1 drops 2 critical findings from every report")
 def test_cap_does_not_drop_critical_findings_from_reports(tmp_path):
     write_critical_project(tmp_path)
     (tmp_path / ".blastradius.yaml").write_text("max_findings: 1\n")
@@ -409,7 +398,6 @@ def test_cap_does_not_drop_critical_findings_from_reports(tmp_path):
 # R4-8 a capped findings.json must still work as a baseline
 # --------------------------------------------------------------------------- #
 
-@pytest.mark.xfail(strict=True, reason="R4-8: baseline compares uncapped list with a capped file")
 def test_capped_findings_json_converges_as_a_baseline(tmp_path):
     write_critical_project(tmp_path)
     (tmp_path / ".blastradius.yaml").write_text("max_findings: 1\n")
@@ -423,7 +411,6 @@ def test_capped_findings_json_converges_as_a_baseline(tmp_path):
 # R4-9 a group loses which target carried the write scope
 # --------------------------------------------------------------------------- #
 
-@pytest.mark.xfail(strict=True, reason="R4-9: group targets are bare names, per-target severity is lost")
 def test_group_targets_carry_their_severity(project):
     model = build_model(project)
     group = br(group_findings(evaluate(model)))[0]
@@ -435,7 +422,6 @@ def test_group_targets_carry_their_severity(project):
 # R4-10 suppressing one pair renames and re-fingerprints the survivor
 # --------------------------------------------------------------------------- #
 
-@pytest.mark.xfail(strict=True, reason="R4-10: policy change changes the surviving finding's fingerprint")
 def test_suppressing_one_pair_keeps_the_surviving_pair_identity(project):
     model = build_model(project)
     raw = evaluate(model)
@@ -453,7 +439,6 @@ def test_suppressing_one_pair_keeps_the_surviving_pair_identity(project):
 # R4-11 ignoring the datastore's manifest does not drop the path finding
 # --------------------------------------------------------------------------- #
 
-@pytest.mark.xfail(strict=True, reason="R4-11: artifact is the head node's file; path members are not matched")
 def test_ignoring_a_manifest_drops_findings_that_use_its_nodes(tmp_path):
     (tmp_path / "bot.yaml").write_text(AGENT_TO_LEGACY)
     (tmp_path / "legacy").mkdir()
@@ -468,7 +453,6 @@ def test_ignoring_a_manifest_drops_findings_that_use_its_nodes(tmp_path):
 # R4-12 two policy files are resolved silently
 # --------------------------------------------------------------------------- #
 
-@pytest.mark.xfail(strict=True, reason="R4-12: .yaml silently wins over .yml with no warning")
 def test_two_policy_files_warn(project):
     (project / ".blastradius.yaml").write_text("group: false\n")
     (project / ".blastradius.yml").write_text("group: true\n")
@@ -482,7 +466,6 @@ def test_two_policy_files_warn(project):
 # R4-13 duplicate keys in the policy file are accepted silently
 # --------------------------------------------------------------------------- #
 
-@pytest.mark.xfail(strict=True, reason="R4-13: PyYAML last-wins on duplicate keys, no error")
 def test_duplicate_policy_keys_are_rejected(project):
     (project / ".blastradius.yaml").write_text("max_findings: 1\nmax_findings: 5\n")
     with pytest.raises(PolicyError):
@@ -587,16 +570,17 @@ def test_cap_meta_agrees_across_sarif_report_html_and_markdown(tmp_path):
     out = tmp_path / "out"
     report = json.loads((out / "report.json").read_text())
     sarif = json.loads((out / "results.sarif").read_text())
-    meta = {"total": 3, "shown": 1, "suppressed": 0, "truncated": 2}
+    meta = {"total": 3, "findings_total": 3, "shown": 3, "suppressed": 0,
+            "ignored": 0, "truncated": 0}
     for key, value in meta.items():
         assert report["summary"][key] == value
         assert sarif["runs"][0]["properties"][key] == value
     html = (out / "report.html").read_text()
-    assert "Truncated by cap: 2" in html and "Suppressed by policy: 0" in html
-    assert "Truncated by output cap: 2" in (out / "report.md").read_text()
-    assert "findings 1 of 3" in stdout and "truncated 2" in stdout
-    assert len(json.loads((out / "findings.json").read_text())) == 1
-    assert len(sarif["runs"][0]["results"]) == 1
+    assert "Showing 3 of 3" in html and "Omitted by cap 0" in html
+    assert "Omitted by output cap: 0" in (out / "report.md").read_text()
+    assert "findings 3 of 3" in stdout
+    assert len(json.loads((out / "findings.json").read_text())) == 3
+    assert len(sarif["runs"][0]["results"]) == 3
 
 
 def test_sarif_rule_index_and_rule_catalog_are_consistent(project):
@@ -661,13 +645,12 @@ spec: {template: {spec: {containers: [{name: pg, image: postgres:16}]}}}
     assert {"datastore:prod/pg", "datastore:dev/pg"} <= ids
 
 
-def test_ungrouped_baseline_reports_grouped_findings_as_new(project):
-    """The README documents one baseline regeneration after upgrading from 0.7.x."""
+def test_ungrouped_baseline_reports_no_grouping_churn(project):
+    """Fingerprint ignores the title, so grouping alone no longer looks new."""
     model = build_model(project)
     ungrouped = apply_policy(model, evaluate(model), project, Policy(group=False))
     baseline = [finding_fingerprint(finding) for finding in ungrouped.all_findings]
     grouped = apply_policy(model, evaluate(model), project, Policy(group=True))
     new = [finding for finding in grouped.all_findings
            if finding_fingerprint(finding) not in baseline]
-    assert [finding["rule"] for finding in new] == ["BR-001"]
-    assert new[0].get("count") == 2
+    assert new == []

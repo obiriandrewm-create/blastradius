@@ -39,11 +39,11 @@ python -m blastradius scan . --format html --out out
 Sample output:
 
 ```
-BlastRadius 0.8.0 - fixtures/vulnerable
+BlastRadius 0.8.1 - fixtures/vulnerable
   nodes 7  edges 11  findings 9
   critical 3  high 4  medium 2  low 0
   SEVERITY  RULE    FINDING                                              PATH
-  --------  ------  ---------------------------------------------------  -----------------------------------------
+  --------  ------  ---------------------------------------------------  ------------------------------------------
   critical  BR-002  Write credential DB_URL held by support-bot          agent:support-bot -> secret:DB_URL
   critical  BR-005  Tool cache_set has write permission                  agent:support-bot -> datastore:cache
   critical  BR-005  Tool update_ticket has write permission              agent:support-bot -> datastore:postgres
@@ -61,7 +61,8 @@ Outputs land in `out/`:
 |---|---|
 | `results.sarif` | SARIF 2.1.0 for GitHub code scanning / any SARIF viewer |
 | `report.html` | self-contained HTML report with the graph and every finding |
-| `findings.json` | every finding with evidence, path, MITRE ID, fix |
+| `findings.json` | findings written by the report (subject to the output cap) |
+| `findings.all.json` | every finding before the cap; use this as a baseline |
 | `graph.json` | nodes and edges |
 | `report.md` | human-readable report |
 | `report.json` | report metadata + summary |
@@ -88,20 +89,31 @@ group_detail: 10
 ```
 
 - `severity`: overrides a rule's grade; the exit code uses the new grade.
-- `ignore`: drops findings whose repo-relative artifact matches the glob.
+- `ignore`: segment-aware globs. `*` and `?` never cross `/`; `**/` matches any
+  depth. A finding is dropped when any file on its path matches, and the drop is
+  counted as `ignored`.
 - `suppress`: `rule` is required; `artifact`, `path` and `fingerprint` narrow
-  the match. `reason` and `owner` are required. Expired entries are ignored with
-  a warning, so a temporary exception cannot become permanent silently.
+  the match. Empty narrowing values are rejected. A fingerprint copied from
+  `report.json` or SARIF works even when a severity override is active. `reason`
+  and `owner` are required; expired entries are ignored with a warning;
+  `expires` is an inclusive local date. A suppression that matches nothing warns.
 - `group` (default `true`): collapses repeated BR-001 agent/datastore pairs into
-  one finding per agent, with `count`, `targets` and `more_targets`.
-- `max_findings` (default `1000`): caps what reports contain. Gating still sees
-  the full list, so a critical finding cannot be hidden by the cap.
+  one finding per agent, with `count`, `targets` (each with `name` and
+  `severity`) and `more_targets`.
+- `max_findings` (default `1000`): trims only findings below `--fail-on`.
+  Findings at or above the gate are always written, so a report cannot hide the
+  critical that failed the job. `summary.findings_total` is the pre-cap count.
+- Duplicate keys are rejected. Two policy files (`.yaml` and `.yml`) warn and
+  `.yaml` wins.
 
-`--no-group` and `--max-findings N` override the file. Suppressed findings are
-absent from every output and from the baseline.
+`--no-group` and `--max-findings N` override the file. Every run records the
+policy it used: console line, `report.json` → `policy` (path, sha256, override
+and suppression counts), and SARIF `run.properties`. Suppressed and ignored
+findings are absent from every output and from the baseline.
 
-Baseline note: grouping changes BR-001 fingerprints. Regenerate
-`out/findings.json` once after upgrading from 0.7.x.
+Baseline note: identity is rule + severity + subject + path. Grouping alone no
+longer looks like a new finding; a severity override does change the
+fingerprint. For a capped run, baseline against `out/findings.all.json`.
 
 ## Rules
 
@@ -134,7 +146,8 @@ steps:
 ```
 
 Inputs: `path` (default `.`), `out` (default `out`), `fail-on` (default `high`),
-`baseline` (default empty), `python-version` (default `3.12`). Output: `sarif-file`.
+`baseline` (default empty), `config` (default empty; otherwise `.blastradius.yaml`
+in the scanned tree), `python-version` (default `3.12`). Output: `sarif-file`.
 
 ## In CI
 
@@ -170,7 +183,7 @@ LLM-generated findings. Static analysis only; deterministic output; no network c
 ## Development
 
 ```bash
-python -m pytest -q     # 141 tests
+python -m pytest -q     # 201 tests
 ```
 
 See [ROADMAP.md](ROADMAP.md) for the next milestones.

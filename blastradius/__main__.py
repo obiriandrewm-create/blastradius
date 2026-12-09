@@ -34,7 +34,7 @@ def cmd_scan(args):
     if args.max_findings is not None:
         policy.max_findings = args.max_findings
 
-    result = apply_policy(model, evaluate(model), root, policy)
+    result = apply_policy(model, evaluate(model), root, policy, fail_on=args.fail_on)
     model["warnings"].extend(result.warnings)
     findings = result.findings
     new_findings = result.all_findings
@@ -62,6 +62,9 @@ def cmd_scan(args):
         written.append("report.html")
     if args.format == "all":
         (out / "findings.json").write_text(json.dumps(findings, indent=2), encoding="utf-8")
+        (out / "findings.all.json").write_text(
+            json.dumps(result.all_findings, indent=2), encoding="utf-8"
+        )
         (out / "graph.json").write_text(
             json.dumps({"nodes": model["nodes"], "edges": model["edges"],
                         "assets": model["assets"]}, indent=2),
@@ -73,7 +76,7 @@ def cmd_scan(args):
         (out / "report.md").write_text(
             to_markdown(model, findings, root, meta), encoding="utf-8"
         )
-        written += ["findings.json", "graph.json", "report.json", "report.md"]
+        written += ["findings.json", "findings.all.json", "graph.json", "report.json", "report.md"]
 
     counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
     for finding in findings:
@@ -81,13 +84,20 @@ def cmd_scan(args):
 
     if not args.quiet:
         print(f"BlastRadius {__version__} - {root}")
-        shown = (f"{len(findings)} of {result.total}" if result.truncated
-                 else f"{len(findings)}")
-        print(f"  nodes {len(model['nodes'])}  edges {len(model['edges'])}  findings {shown}")
+        print(f"  nodes {len(model['nodes'])}  edges {len(model['edges'])}  "
+              f"findings {len(findings)} of {result.total}")
         print(f"  critical {counts['critical']}  high {counts['high']}  "
               f"medium {counts['medium']}  low {counts['low']}")
-        if result.suppressed or result.truncated:
-            print(f"  suppressed {result.suppressed}  truncated {result.truncated}")
+        if result.suppressed or result.ignored or result.truncated:
+            print(f"  suppressed {result.suppressed}  ignored {result.ignored}  "
+                  f"truncated {result.truncated}")
+        if meta.get("policy"):
+            policy_info = meta["policy"]
+            print(f"  policy: {policy_info['path']} "
+                  f"sha256:{policy_info['sha256'][:8]} "
+                  f"({policy_info['overrides']} overrides, "
+                  f"{policy_info['suppressions']} suppressions, "
+                  f"{result.ignored} ignored)")
         if args.baseline:
             print(f"  new since baseline: {len(new_findings)}")
         for warning in model["warnings"]:

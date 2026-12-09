@@ -76,7 +76,7 @@ def test_multi_target_br001_collapses_to_one_group(project):
     assert len(pairs) == 1
     group = pairs[0]
     assert group["count"] == 2
-    assert set(group["targets"]) == {"pg", "cache"}
+    assert {target["name"] for target in group["targets"]} == {"pg", "cache"}
     assert group["more_targets"] == 0
     assert "2 data stores" in group["title"]
     assert group["severity"] == "medium"
@@ -86,7 +86,7 @@ def test_group_detail_truncates_targets(project):
     raw = evaluate(build_model(project))
     group = br(group_findings(raw, detail=1))[0]
     assert len(group["targets"]) == 1
-    assert group["targets"][0] in {"pg", "cache"}
+    assert group["targets"][0]["name"] in {"pg", "cache"}
     assert group["more_targets"] == 1
 
 
@@ -164,17 +164,47 @@ def test_ignore_glob_matches_relative_manifest_path(tmp_path):
     assert not [finding for finding in result.all_findings if finding["rule"] == "BR-003"]
 
 
-def test_cap_truncates_reports_but_not_gating(project):
+def test_cap_truncates_only_below_the_gate(project):
     (project / ".blastradius.yaml").write_text("max_findings: 1\n")
     out = project / "out"
-    code = main(["scan", str(project), "--out", str(out), "--quiet", "--fail-on", "medium"])
-    assert code == 1
+    code = main(["scan", str(project), "--out", str(out), "--quiet", "--fail-on", "high"])
+    assert code == 0
     written = json.loads((out / "findings.json").read_text())
     report = json.loads((out / "report.json").read_text())
+    sarif = json.loads((out / "results.sarif").read_text())
     assert len(written) == 1
     assert report["summary"]["shown"] == 1
-    assert report["summary"]["truncated"] == report["summary"]["total"] - 1
+    assert report["summary"]["total"] == 1
+    assert report["summary"]["truncated"] == report["summary"]["findings_total"] - 1
     assert report["summary"]["truncated"] >= 1
+    notices = sarif["runs"][0]["invocations"][0]["toolExecutionNotifications"]
+    assert "omitted by the output cap" in notices[0]["message"]["text"]
+
+
+def test_cap_never_drops_findings_at_the_gate(project):
+    (project / ".blastradius.yaml").write_text("max_findings: 1\n")
+    out = project / "out2"
+    assert main(["scan", str(project), "--out", str(out), "--quiet",
+                 "--fail-on", "medium"]) == 1
+    report = json.loads((out / "report.json").read_text())
+    assert report["summary"]["shown"] == report["summary"]["findings_total"]
+    assert report["summary"]["truncated"] == 0
+
+
+def test_findings_all_json_converges_when_capped(project, capsys):
+    (project / ".blastradius.yaml").write_text("max_findings: 1\n")
+    out = project / "out"
+    assert main(["scan", str(project), "--out", str(out), "--quiet",
+                 "--fail-on", "high"]) == 0
+    assert len(json.loads((out / "findings.json").read_text())) == 1
+    assert len(json.loads((out / "findings.all.json").read_text())) == 2
+    # The full artifact converges; the capped one still shows the hidden tail as new.
+    assert main(["scan", str(project), "--out", str(project / "out2"),
+                 "--fail-on", "high", "--baseline", str(out / "findings.all.json")]) == 0
+    assert "new since baseline: 0" in capsys.readouterr().out
+    assert main(["scan", str(project), "--out", str(project / "out3"),
+                 "--fail-on", "high", "--baseline", str(out / "findings.json")]) == 0
+    assert "new since baseline: 1" in capsys.readouterr().out
 
 
 def test_cli_default_groups_and_no_group_flag(project):

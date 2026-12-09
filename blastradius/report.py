@@ -44,14 +44,15 @@ def _mitre_url(mitre: str) -> str:
 def finding_fingerprint(finding) -> str:
     """Stable identity for a finding across runs.
 
-    Uses rule + severity + title + path. Evidence is deliberately excluded so
-    adding an unrelated env key or tool does not make an unchanged finding look
-    new; an escalation (severity change) does.
+    Uses rule + severity + stable subject + path. Title is presentation, not
+    identity: a group renamed after suppressing one of its pairs keeps the same
+    fingerprint. Evidence is excluded so an unrelated env key does not make an
+    unchanged finding look new; a severity change does, deliberately.
     """
     data = "|".join([
         str(finding.get("rule", "")),
         str(finding.get("severity", "")),
-        str(finding.get("title", "")),
+        str(finding.get("subject", "")),
         "->".join(finding.get("path") or []),
     ])
     return hashlib.sha256(data.encode()).hexdigest()[:16]
@@ -147,6 +148,13 @@ def to_sarif(model, findings, root, meta=None):
             },
         })
 
+    invocation = {"executionSuccessful": True}
+    if meta and meta.get("truncated"):
+        invocation["toolExecutionNotifications"] = [{
+            "level": "warning",
+            "message": {"text": f"{meta['truncated']} findings omitted by the output cap; "
+                                f"see findings.all.json for the full list."},
+        }]
     run = {
         "tool": {"driver": {
             "name": "BlastRadius",
@@ -154,7 +162,7 @@ def to_sarif(model, findings, root, meta=None):
             "semanticVersion": _version(),
             "rules": rules,
         }},
-        "invocations": [{"executionSuccessful": True}],
+        "invocations": [invocation],
         "results": results,
     }
     if meta:
@@ -181,12 +189,15 @@ def _counts(findings):
 
 def to_json(model, findings, root, meta=None):
     summary = _counts(findings)
+    policy = None
     if meta:
-        summary.update(meta)
+        policy = meta.get("policy")
+        summary.update({key: value for key, value in meta.items() if key != "policy"})
     return {
         "version": 1,
         "input": str(root),
         "summary": summary,
+        "policy": policy,
         "findings": findings,
         "graph": {
             "nodes": model["nodes"],
@@ -274,8 +285,10 @@ def to_html(model, findings, root, meta=None) -> str:
     generated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     note = ""
     if meta:
-        note = (f'\n  <p class="muted">Suppressed by policy: {meta.get("suppressed", 0)}'
-                f' · Truncated by cap: {meta.get("truncated", 0)}</p>')
+        note = (f'\n  <p class="muted">Showing {meta.get("shown", 0)} of '
+                f'{meta.get("findings_total", 0)} · Suppressed {meta.get("suppressed", 0)}'
+                f' · Ignored {meta.get("ignored", 0)}'
+                f' · Omitted by cap {meta.get("truncated", 0)}</p>')
     empty = '<p class="muted">No findings.</p>' if not cards else ""
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -370,8 +383,10 @@ def to_markdown(model, findings, root, meta=None):
         "",
     ]
     if meta:
-        lines += [f"Suppressed by policy: {meta.get('suppressed', 0)}. "
-                  f"Truncated by output cap: {meta.get('truncated', 0)}.", ""]
+        lines += [f"Showing {meta.get('shown', 0)} of {meta.get('findings_total', 0)}. "
+                  f"Suppressed by policy: {meta.get('suppressed', 0)}. "
+                  f"Ignored by path: {meta.get('ignored', 0)}. "
+                  f"Omitted by output cap: {meta.get('truncated', 0)}.", ""]
     lines += [
         "## Findings",
         "",

@@ -22,6 +22,10 @@ inputs:
     description: "Path to a previous findings.json; only new findings fail the gate"
     required: false
     default: ""
+  config:
+    description: "Policy file path; empty uses .blastradius.yaml in the scanned tree"
+    required: false
+    default: ""
   python-version:
     description: "Python version to install BlastRadius with"
     required: false
@@ -51,12 +55,16 @@ runs:
         BR_OUT: ${{ inputs.out }}
         BR_FAIL: ${{ inputs.fail-on }}
         BR_BASELINE: ${{ inputs.baseline }}
+        BR_CONFIG: ${{ inputs.config }}
       run: |
         # inputs are passed through env and quoted, never interpolated into the script
         set +e
         args=(scan "$BR_PATH" --out "$BR_OUT" --fail-on "$BR_FAIL")
         if [ -n "$BR_BASELINE" ]; then
           args+=(--baseline "$BR_BASELINE")
+        fi
+        if [ -n "$BR_CONFIG" ]; then
+          args+=(--config "$BR_CONFIG")
         fi
         python -m blastradius "${args[@]}"
         code=$?
