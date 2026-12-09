@@ -49,11 +49,11 @@ Small, shippable milestones. Each line is sized to be one issue and one commit.
 - [x] 0.9.1: changed-since hardening (subdir, untracked, unicode, submodules), deep-nesting exit 2, edge-index hoist
 - [x] 0.9.2: alias-bomb scalar validation (R5-13), partial scan exits 2 (`--allow-partial`, R5-14), linear cap selection (R5-15), cached fallback artifact (R5-16), ref can no longer be a git option (R5-17)
 - [x] 0.10.0: `blastradius org <dir>` — repository discovery, ORG-001 shared-endpoint rule, SQLite snapshot store, org JSON/Markdown/HTML
+- [x] 0.11.0: `blastradius org --github ORG` — gh-authenticated discovery, shallow clone, archive/fork filters, temp cleanup, clone errors fail closed
 - [ ] Content-hash parse cache (deferred: parsing is under 2s on 1,500 services)
 
 ## Later
 
-- Org discovery from the GitHub API (currently: check repos out, then scan the directory)
 - MCP runtime introspection (list tools from a running server)
 - Diff mode: what changed between two scans
 - Plugin API for custom parsers

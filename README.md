@@ -39,7 +39,7 @@ python -m blastradius scan . --format html --out out
 Sample output:
 
 ```
-BlastRadius 0.10.0 - fixtures/vulnerable
+BlastRadius 0.11.0 - fixtures/vulnerable
   nodes 7  edges 11  findings 9 of 9
   critical 3  high 4  medium 2  low 0
   SEVERITY  RULE    FINDING                                              PATH
@@ -138,21 +138,32 @@ fingerprint. For a capped run, baseline against `out/findings.all.json`.
 
 ## Organization scan
 
-Scan every repository under one directory and correlate what they share:
+Two sources, same report:
 
 ```bash
-gh repo clone acme/api repos/api
-gh repo clone acme/worker repos/worker
-blastradius org repos --out org-out
+# repositories already checked out under one directory
+blastradius org ../repos --out org-out
+
+# straight from a GitHub org (requires `gh auth login`)
+blastradius org --github acme --out org-out
 ```
 
-Discovery is filesystem-only: the root itself plus every immediate child with a
-`.git` entry. A repository with no compose/MCP/Kubernetes input is **skipped**,
-not an error; each repository's own `.blastradius.yaml` still applies. Outputs:
-`org.json`, `org.md`, `org.html` (self-contained) and `org.db` (SQLite snapshot
-history). Exit codes: `0` below the gate, `1` at/above it, `2` when any
-repository failed or was partial — override with `--allow-errors` to aggregate
-what did scan.
+GitHub mode uses `gh repo list` (default limit 200, `--limit` raises it), skips
+archived repositories and forks unless `--include-archived` / `--include-forks`
+is passed, shallow-clones each into a temporary work directory, and removes it
+after the reports are written. `--workdir DIR` clones into a directory you own
+and keeps it; existing checkouts there are reused, not fetched.
+`--keep-repos` keeps the temporary clones. A clone failure is a repository
+error: exit `2` unless `--allow-errors`. `--limit` applies before the
+archive/fork filters.
+
+Local discovery is filesystem-only: the root itself plus every immediate child
+with a `.git` entry. A repository with no compose/MCP/Kubernetes input is
+**skipped**, not an error; each repository's own `.blastradius.yaml` still
+applies. Outputs: `org.json`, `org.md`, `org.html` (self-contained) and
+`org.db` (SQLite snapshot history). Exit codes: `0` below the gate, `1` at/above
+it, `2` when any repository failed or was partial — override with
+`--allow-errors` to aggregate what did scan.
 
 | Rule | Severity | Meaning |
 |---|---|---|
@@ -172,8 +183,8 @@ sqlite3 org-out/org.db \
   "select identity, repos_json, write_repos_json from stores order by identity"
 ```
 
-There is no GitHub API call and no implicit clone: check the repositories out
-yourself (`actions/checkout`, `gh repo clone`), then scan the directory.
+There is no implicit clone in local mode and no token handling in GitHub mode:
+`gh` owns the credential.
 
 ## Rules
 
@@ -244,7 +255,7 @@ LLM-generated findings. Static analysis only; deterministic output; no network c
 ## Development
 
 ```bash
-python -m pytest -q     # 265 tests
+python -m pytest -q     # 275 tests
 ```
 
 See [ROADMAP.md](ROADMAP.md) for the next milestones.

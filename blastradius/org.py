@@ -57,6 +57,7 @@ def _store_identity(host) -> str | None:
 class RepoScan:
     name: str
     path: str
+    display_path: str = ""
     status: str = "scanned"  # scanned | partial | skipped | error
     model: dict | None = None
     findings: list = field(default_factory=list)
@@ -72,7 +73,7 @@ class RepoScan:
         model = self.model or {}
         return {
             "name": self.name,
-            "path": self.path,
+            "path": self.display_path or self.path,
             "status": self.status,
             "nodes": len(model.get("nodes") or []),
             "edges": len(model.get("edges") or []),
