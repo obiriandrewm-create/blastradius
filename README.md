@@ -39,8 +39,8 @@ python -m blastradius scan . --format html --out out
 Sample output:
 
 ```
-BlastRadius 0.9.0 - fixtures/vulnerable
-  nodes 7  edges 11  findings 9
+BlastRadius 0.9.1 - fixtures/vulnerable
+  nodes 7  edges 11  findings 9 of 9
   critical 3  high 4  medium 2  low 0
   SEVERITY  RULE    FINDING                                              PATH
   --------  ------  ---------------------------------------------------  ------------------------------------------
@@ -118,13 +118,15 @@ fingerprint. For a capped run, baseline against `out/findings.all.json`.
 ## Performance and PR mode
 
 - Reachability is computed once per agent and shortest paths come from that BFS
-  tree. Measured: 12,000 agent/datastore pairs on 1,341 nodes in ~4s; 100,000
-  pairs on 1,501 nodes in ~27s with a 4.4 MB output.
+  tree. Measured: 12,000 agent/datastore pairs on 1,341 nodes in ~2.7s; 100,000
+  pairs on 1,501 nodes in ~6s with a 4.6 MB output.
 - `--changed-since origin/main` reports only findings that touch a file changed
-  against that git ref. It is a report filter, not a diff of findings.
+  against that git ref. It includes modified and untracked files, recurses into
+  initialized submodules, normalizes case on Windows, and excludes deletions. It
+  is a report filter, not a diff of findings.
 - Input caps: 2 MB per file, 500 YAML documents per manifest, 2,000 manifests
   per scan. Oversized compose/MCP files exit 2; oversized or extra manifests are
-  skipped with a warning.
+  skipped with a warning. Deeply nested YAML/JSON exits 2 with one line.
 
 ## Rules
 
@@ -195,7 +197,7 @@ LLM-generated findings. Static analysis only; deterministic output; no network c
 ## Development
 
 ```bash
-python -m pytest -q     # 207 tests
+python -m pytest -q     # 231 tests
 ```
 
 See [ROADMAP.md](ROADMAP.md) for the next milestones.

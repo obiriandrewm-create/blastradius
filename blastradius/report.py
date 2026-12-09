@@ -92,7 +92,10 @@ def _artifact(model, finding, root, nodes=None) -> str:
         node = (nodes or {}).get(path[0])
         if node is None and not nodes:
             node = next((n for n in model["nodes"] if n["id"] == path[0]), None)
-        source = ((node or {}).get("meta") or {}).get("source") or {}
+        meta = (node or {}).get("meta") or {}
+        if meta.get("artifact"):
+            return str(meta["artifact"]).replace("\\", "/")
+        source = meta.get("source") or {}
         if source.get("path") or source.get("file"):
             return str(source.get("path") or source["file"]).replace("\\", "/")
     evidence = " ".join(finding.get("evidence") or [])
@@ -192,14 +195,18 @@ def _counts(findings):
 def to_json(model, findings, root, meta=None):
     summary = _counts(findings)
     policy = None
+    changed = None
     if meta:
         policy = meta.get("policy")
-        summary.update({key: value for key, value in meta.items() if key != "policy"})
+        changed = meta.get("changed")
+        summary.update({key: value for key, value in meta.items()
+                        if key not in ("policy", "changed")})
     return {
         "version": 1,
         "input": str(root),
         "summary": summary,
         "policy": policy,
+        "changed": changed,
         "findings": findings,
         "graph": {
             "nodes": model["nodes"],

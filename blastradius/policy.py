@@ -11,6 +11,7 @@ are carried into every artifact (``PolicyResult.meta``).
 """
 
 import hashlib
+import os
 import re
 from dataclasses import dataclass, field
 from datetime import date
@@ -73,6 +74,7 @@ class PolicyResult:
     truncated: int
     ignored: int = 0
     policy: dict = None
+    changed: dict = None
     warnings: list = field(default_factory=list)
 
     def meta(self):
@@ -86,6 +88,7 @@ class PolicyResult:
             "ignored": self.ignored,
             "truncated": self.truncated,
             "policy": self.policy,
+            "changed": self.changed,
         }
 
 
@@ -252,7 +255,10 @@ def _finding_artifacts(model, finding, root, nodes=None):
     artifacts = [artifact_for(model, finding, root, nodes)]
     for node_id in finding.get("path") or []:
         node = nodes.get(node_id)
-        source = ((node or {}).get("meta") or {}).get("source") or {}
+        meta = (node or {}).get("meta") or {}
+        if meta.get("artifact"):
+            artifacts.append(str(meta["artifact"]).replace("\\", "/"))
+        source = meta.get("source") or {}
         if source.get("path") or source.get("file"):
             artifacts.append(str(source.get("path") or source["file"]).replace("\\", "/"))
     return list(dict.fromkeys(artifacts))
@@ -261,9 +267,9 @@ def _finding_artifacts(model, finding, root, nodes=None):
 def filter_changed(model, findings, root, changed):
     """Keep findings that touch at least one changed file."""
     nodes = {node["id"]: node for node in model["nodes"]}
-    changed = {str(item).replace("\\", "/") for item in changed}
+    changed = {os.path.normcase(str(item).replace("\\", "/")) for item in changed}
     return [finding for finding in findings
-            if any(artifact in changed
+            if any(os.path.normcase(artifact) in changed
                    for artifact in _finding_artifacts(model, finding, root, nodes))]
 
 
@@ -347,7 +353,7 @@ def _sort_key(finding):
             finding.get("title", ""))
 
 
-def apply_policy(model, findings, root, policy=None, fail_on=None):
+def apply_policy(model, findings, root, policy=None, fail_on=None, changed=None):
     policy = policy or Policy()
     warnings = list(policy.warnings)
     today = date.today()
@@ -409,5 +415,6 @@ def apply_policy(model, findings, root, policy=None, fail_on=None):
         truncated=total - len(shown),
         ignored=ignored,
         policy=policy.info(),
+        changed=changed,
         warnings=warnings,
     )

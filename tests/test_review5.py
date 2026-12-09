@@ -303,16 +303,12 @@ def test_changed_since_accepts_revision_ranges(tmp_path):
     assert scan(root, "--changed-since", "HEAD~1..HEAD") == 1
 
 
-@pytest.mark.xfail(strict=True, reason="R5-1: scan root inside a repo compares "
-                                      "repo-relative diff paths with scan-root-relative artifacts")
 def test_changed_since_from_a_repo_subdirectory_keeps_findings(tmp_path):
     root = make_repo(tmp_path / "repo", {"deploy/docker-compose.yml": COMPOSE_EXPOSED})
     (root / "deploy" / "docker-compose.yml").write_text(COMPOSE_EXPOSED + "# edit\n")
     assert scan(root / "deploy", "--changed-since", "HEAD") == 1
 
 
-@pytest.mark.xfail(strict=True, reason="R5-2: BR-001/BR-005 are attributed to mcp.json, "
-                                      "so compose-only changes filter them out")
 def test_changed_since_a_compose_only_change_keeps_br001(tmp_path):
     root = make_repo(tmp_path / "repo", {
         "docker-compose.yml": "services:\n  web:\n    image: nginx\n",
@@ -324,16 +320,12 @@ def test_changed_since_a_compose_only_change_keeps_br001(tmp_path):
     assert any(f["rule"] == "BR-001" and f["severity"] == "high" for f in findings)
 
 
-@pytest.mark.xfail(strict=True, reason="R5-3: an untracked file is never in the diff, "
-                                      "so its findings are all filtered out")
 def test_changed_since_scans_an_untracked_compose_file(tmp_path):
     root = make_repo(tmp_path / "repo", {"mcp.json": json.dumps(MCP_WRITE_PG)})
     (root / "docker-compose.yml").write_text(COMPOSE_EXPOSED)
     assert scan(root, "--changed-since", "HEAD") == 1
 
 
-@pytest.mark.xfail(strict=True, reason="R5-4: git quotes non-ASCII paths (core.quotePath), "
-                                      "so unicode artifacts never match")
 def test_changed_since_matches_a_unicode_manifest_path(tmp_path):
     root = make_repo(tmp_path / "repo", {
         "mcp.json": json.dumps(MCP_WRITE_PG),
@@ -345,8 +337,6 @@ def test_changed_since_matches_a_unicode_manifest_path(tmp_path):
 
 @pytest.mark.skipif(os.path.normcase("A") == "A",
                     reason="needs a case-insensitive filesystem")
-@pytest.mark.xfail(strict=True, reason="R5-5: index case and on-disk case differ, "
-                                      "so the artifact never matches")
 def test_changed_since_matches_a_case_only_rename(tmp_path):
     root = make_repo(tmp_path / "repo", {
         "mcp.json": json.dumps(MCP_WRITE_PG),
@@ -356,8 +346,6 @@ def test_changed_since_matches_a_case_only_rename(tmp_path):
     assert scan(root, "--changed-since", "HEAD") == 1
 
 
-@pytest.mark.xfail(strict=True, reason="R5-6: git diff reports the gitlink, not files "
-                                      "inside a submodule")
 def test_changed_since_sees_edits_inside_a_submodule(tmp_path):
     sub = make_repo(tmp_path / "sub", {"pg.yaml": MANIFEST_PRIVILEGED_PG})
     main_repo = tmp_path / "main"
@@ -368,14 +356,12 @@ def test_changed_since_sees_edits_inside_a_submodule(tmp_path):
     _commit(main_repo)
     _git(main_repo, "-c", "protocol.file.allow=always", "submodule", "add", str(sub), "svc")
     _commit(main_repo, "add submodule")
-    (sub / "pg.yaml").write_text(MANIFEST_PRIVILEGED_PG + "# edited\n")
+    (main_repo / "svc" / "pg.yaml").write_text(MANIFEST_PRIVILEGED_PG + "# edited\n")
     assert scan(main_repo, "--changed-since", "HEAD") == 1
 
 
 # --- attack 4 (continued): hostile parse shapes ------------------------------
 
-@pytest.mark.xfail(strict=True, reason="R5-7: deep YAML nesting raises an uncaught "
-                                      "RecursionError (exit 1 with a traceback), not exit 2")
 def test_deeply_nested_compose_exits_2(tmp_path):
     (tmp_path / "docker-compose.yml").write_bytes(
         b"services:\n  pg:\n    image: postgres:16\n    x: "
@@ -383,16 +369,12 @@ def test_deeply_nested_compose_exits_2(tmp_path):
     assert main(["scan", str(tmp_path), "--out", str(tmp_path / "out"), "--quiet"]) == 2
 
 
-@pytest.mark.xfail(strict=True, reason="R5-7: deeply nested JSON raises an uncaught "
-                                      "RecursionError, not exit 2")
 def test_deeply_nested_mcp_json_exits_2(tmp_path):
     (tmp_path / "mcp.json").write_bytes(
         b'{"mcpServers": {"bot": ' + b"[" * 100_000 + b"]" * 100_000 + b"}}")
     assert main(["scan", str(tmp_path), "--out", str(tmp_path / "out"), "--quiet"]) == 2
 
 
-@pytest.mark.xfail(strict=True, reason="R5-8: a non-UTF-8 manifest aborts the whole "
-                                      "scan instead of being skipped with a warning")
 def test_non_utf8_manifest_is_skipped_with_a_warning(tmp_path):
     (tmp_path / "docker-compose.yml").write_text(COMPOSE_EXPOSED)
     (tmp_path / "pg.yaml").write_bytes(b"kind: Deployment\nmetadata: {name: caf\xe9}\n")

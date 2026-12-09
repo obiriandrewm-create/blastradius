@@ -62,5 +62,16 @@ def test_changed_since_filters_findings_by_artifact(repo):
     assert "BR-006" not in rules   # mcp.json untouched
 
 
+def test_changed_meta_is_recorded(repo):
+    (repo / "docker-compose.yml").write_text(COMPOSE + "# modified\n")
+    out = repo / "out"
+    assert main(["scan", str(repo), "--out", str(out), "--fail-on", "none",
+                 "--changed-since", "HEAD", "--quiet"]) == 0
+    report = json.loads((out / "report.json").read_text())
+    sarif = json.loads((out / "results.sarif").read_text())
+    assert report["changed"] == {"ref": "HEAD", "files": 1}
+    assert sarif["runs"][0]["properties"]["changed"] == report["changed"]
+
+
 def test_changed_since_bad_ref_exits_2(repo):
     assert main(["scan", str(repo), "--quiet", "--changed-since", "no-such-ref"]) == 2

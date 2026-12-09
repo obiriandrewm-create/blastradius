@@ -112,3 +112,23 @@ now runs as plain tests.
 | R4-14 | nit | `expires` is documented as inclusive local date; `Policy.path` now feeds provenance. | review probes |
 | R4-15 | nit | README sample table rule corrected to the exact 42-dash line. | README comparison |
 
+## Review #5 fixes (0.9.1)
+
+All findings in [REVIEW-5.md](REVIEW-5.md) are addressed; `tests/test_review5.py`
+now runs as plain tests.
+
+| ID | Sev | Fix | Test |
+|---|---|---|---|
+| R5-1 | major | `git diff --relative` makes changed paths scan-root relative, so a scan of `deploy/` no longer drops every finding. | `test_changed_since_from_a_repo_subdirectory_keeps_findings` |
+| R5-2 | major | Compose and MCP nodes carry `meta.artifact`; artifact lookup consults it before evidence sniffing, so compose changes match BR-001/BR-005. | `test_changed_since_sees_a_compose_only_change_that_creates_br001` |
+| R5-3 | major | Untracked, non-ignored files are unioned into the changed set. | `test_changed_since_scans_an_untracked_compose_file` |
+| R5-4 | major | `core.quotePath=false` + NUL-delimited output preserves non-ASCII paths. | `test_changed_since_matches_a_unicode_manifest_path` |
+| R5-5 | minor | Case-normalized comparison (no-op on Linux) fixes case-only renames on Windows. | `test_changed_since_matches_a_case_only_rename` |
+| R5-6 | minor | Initialized submodules are diffed recursively with prefixed paths; uninitialized ones warn. | `test_changed_since_sees_edits_inside_a_submodule` |
+| R5-7 | major | `RecursionError` is caught in compose/MCP/Kubernetes parsing and at the CLI boundary → exit 2, one line. | `test_deeply_nested_compose_exits_2`, `test_deeply_nested_mcp_json_exits_2` |
+| R5-8 | minor | Non-UTF-8 manifests warn and skip; compose reports the file name. | `test_non_utf8_manifest_is_skipped_with_a_warning` |
+| R5-9 | minor | `edge_index` is built once in `evaluate` and passed into every `reachable_tree`. | dense-graph probe |
+| R5-10 | nit | Git errors report the first `fatal:` line, not usage. | manual probe |
+| R5-11 | nit | `changed {ref, files}` is recorded in `report.json` and SARIF properties. | `test_changed_meta_is_recorded` |
+| R5-12 | nit | README sample shows `findings 9 of 9`. | README comparison |
+

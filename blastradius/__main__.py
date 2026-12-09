@@ -26,7 +26,7 @@ def cmd_scan(args):
     try:
         model = build_model(root)
         policy = Policy.load(root, args.config)
-    except (FileNotFoundError, ValueError, json.JSONDecodeError) as exc:
+    except (FileNotFoundError, ValueError, json.JSONDecodeError, RecursionError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
@@ -37,16 +37,20 @@ def cmd_scan(args):
 
     raw_findings = evaluate(model)
     changed_count = 0
+    changed_meta = None
     if args.changed_since:
         try:
-            changed = changed_files(root, args.changed_since)
+            changed, changed_warnings = changed_files(root, args.changed_since)
         except (OSError, ValueError) as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2
         changed_count = len(changed)
+        model["warnings"].extend(changed_warnings)
         raw_findings = filter_changed(model, raw_findings, root, changed)
+        changed_meta = {"ref": args.changed_since, "files": changed_count}
 
-    result = apply_policy(model, raw_findings, root, policy, fail_on=args.fail_on)
+    result = apply_policy(model, raw_findings, root, policy,
+                          fail_on=args.fail_on, changed=changed_meta)
     model["warnings"].extend(result.warnings)
     findings = result.findings
     new_findings = result.all_findings

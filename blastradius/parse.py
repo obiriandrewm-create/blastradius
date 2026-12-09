@@ -35,7 +35,10 @@ MAX_MANIFESTS = 2000
 def _read_text(path: Path) -> str:
     if path.stat().st_size > MAX_FILE_BYTES:
         raise ValueError(f"{path.name}: larger than {MAX_FILE_BYTES} bytes")
-    return path.read_text(encoding="utf-8")
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{path.name}: not valid UTF-8") from exc
 
 
 def find_file(root: Path, names):
@@ -63,6 +66,8 @@ def normalize_env(env) -> dict:
 def load_compose(path: Path) -> dict:
     try:
         data = yaml.safe_load(_read_text(path))
+    except RecursionError as exc:
+        raise ValueError(f"{path.name}: nesting too deep") from exc
     except yaml.YAMLError as exc:
         raise ValueError(f"{path.name}: invalid YAML ({exc.__class__.__name__})") from exc
     if data is None:
@@ -119,7 +124,10 @@ def load_compose(path: Path) -> dict:
 
 
 def load_mcp(path: Path) -> dict:
-    data = json.loads(_read_text(path))
+    try:
+        data = json.loads(_read_text(path))
+    except RecursionError as exc:
+        raise ValueError(f"{path.name}: nesting too deep") from exc
     if not isinstance(data, dict):
         raise ValueError(f"{path.name}: top level must be an object")
     servers = data.get("mcpServers") or data.get("servers") or {}
@@ -298,9 +306,8 @@ def load_k8s(root: Path) -> dict:
             warnings.append(f"{path.name}: skipped (larger than {MAX_FILE_BYTES} bytes)")
             continue
         try:
-            docs = list(islice(yaml.safe_load_all(path.read_text(encoding="utf-8")),
-                               MAX_DOCS + 1))
-        except (yaml.YAMLError, OSError) as exc:
+            docs = list(islice(yaml.safe_load_all(_read_text(path)), MAX_DOCS + 1))
+        except (yaml.YAMLError, OSError, RecursionError, ValueError) as exc:
             warnings.append(f"{path.name}: unreadable ({exc.__class__.__name__})")
             continue
         if len(docs) > MAX_DOCS:
@@ -455,8 +462,8 @@ def build_model(root) -> dict:
             warnings.append(f"{name}: defined in compose and Kubernetes; using compose")
         services.update(compose_services)
     agents = dict(k8s["agents"])
-    if mcp_path:
-        agents.update(load_mcp(mcp_path))
+    mcp_agents = load_mcp(mcp_path) if mcp_path else {}
+    agents.update(mcp_agents)
     secret_scopes = k8s["secrets"]
 
     nodes, edges, assets = [], [], []
@@ -490,6 +497,8 @@ def build_model(root) -> dict:
             "exposed": svc.get("exposed", False),
             "exposure_evidence": svc.get("exposure_evidence", ""),
             "source": svc.get("source"),
+            "artifact": ((svc.get("source") or {}).get("path")
+                         or (compose_path.name if compose_path else None)),
         })
         if ntype == "datastore":
             assets.append({"id": node_id, "value": "high", "reason": f"data store ({svc['image']})"})
@@ -498,10 +507,16 @@ def build_model(root) -> dict:
     for name, agent in agents.items():
         node_id = f"agent:{name}"
         agent_ids[name] = node_id
+        agent_meta = dict(agent.get("meta") or {})
+        agent_meta.setdefault(
+            "artifact",
+            ((agent_meta.get("source") or {}).get("path")
+             or (mcp_path.name if mcp_path and name in mcp_agents else None)),
+        )
         add_node(node_id, "agent", name, {
             "command": agent["command"], "url": agent["url"],
             "tools": [t.get("name") for t in agent["tools"] if isinstance(t, dict)],
-            **(agent.get("meta") or {}),
+            **agent_meta,
         })
 
     host_map = {}

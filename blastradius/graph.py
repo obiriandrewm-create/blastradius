@@ -18,9 +18,12 @@ def edge_index(model):
     return adj
 
 
-def reachable_tree(model, src):
-    """BFS tree from ``src``: node -> (parent, edge_that_reached_it)."""
-    adj = edge_index(model)
+def reachable_tree(model, src, adj=None):
+    """BFS tree from ``src``: node -> (parent, edge_that_reached_it).
+
+    Pass ``adj`` (from :func:`edge_index`) to reuse one index across agents.
+    """
+    adj = adj if adj is not None else edge_index(model)
     tree = {src: (None, None)}
     queue = deque([src])
     while queue:

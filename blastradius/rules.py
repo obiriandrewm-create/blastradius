@@ -2,7 +2,7 @@
 
 from urllib.parse import parse_qs, urlsplit
 
-from .graph import path_from_tree, reachable_tree
+from .graph import edge_index, path_from_tree, reachable_tree
 from .parse import _is_secret as is_secret, is_exposed, port_bindings
 
 SEVERITY_RANK = {"low": 1, "medium": 2, "high": 3, "critical": 4}
@@ -73,7 +73,8 @@ def evaluate(model):
     findings = []
     agents = _nodes(model, "agent")
     datastores = _nodes(model, "datastore")
-    trees = {agent["id"]: reachable_tree(model, agent["id"]) for agent in agents}
+    adj = edge_index(model)
+    trees = {agent["id"]: reachable_tree(model, agent["id"], adj) for agent in agents}
     reached_by = {agent_id: set(tree) for agent_id, tree in trees.items()}
     pair_labels = {}
     for edge in model["edges"]:
