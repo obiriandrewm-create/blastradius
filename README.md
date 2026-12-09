@@ -39,7 +39,7 @@ python -m blastradius scan . --format html --out out
 Sample output:
 
 ```
-BlastRadius 0.9.2 - fixtures/vulnerable
+BlastRadius 0.10.0 - fixtures/vulnerable
   nodes 7  edges 11  findings 9 of 9
   critical 3  high 4  medium 2  low 0
   SEVERITY  RULE    FINDING                                              PATH
@@ -136,6 +136,45 @@ fingerprint. For a capped run, baseline against `out/findings.all.json`.
   SARIF `toolExecutionNotifications`, and in the HTML/Markdown headers. Deeply
   nested YAML/JSON exits 2 with one line.
 
+## Organization scan
+
+Scan every repository under one directory and correlate what they share:
+
+```bash
+gh repo clone acme/api repos/api
+gh repo clone acme/worker repos/worker
+blastradius org repos --out org-out
+```
+
+Discovery is filesystem-only: the root itself plus every immediate child with a
+`.git` entry. A repository with no compose/MCP/Kubernetes input is **skipped**,
+not an error; each repository's own `.blastradius.yaml` still applies. Outputs:
+`org.json`, `org.md`, `org.html` (self-contained) and `org.db` (SQLite snapshot
+history). Exit codes: `0` below the gate, `1` at/above it, `2` when any
+repository failed or was partial — override with `--allow-errors` to aggregate
+what did scan.
+
+| Rule | Severity | Meaning |
+|---|---|---|
+| ORG-001 | critical / high / medium | the same external hostname receives credentials from two or more repositories. Critical: write credentials in 2+; high: write in one; medium: read only. |
+
+Endpoint identities come from credential URLs and DSNs in environment values.
+Bare compose service names and `localhost`, `.local`, `.svc.cluster.local` and
+loopback addresses are ignored, so repo-local names never look shared.
+Kubernetes `Secret` values are not in the manifest, so those endpoints only
+appear when the DSN is also an env value.
+
+Each run appends one snapshot: `snapshots`, `repos`, `stores`, `org_findings`
+and per-repo `findings` tables. History is plain SQL:
+
+```bash
+sqlite3 org-out/org.db \
+  "select identity, repos_json, write_repos_json from stores order by identity"
+```
+
+There is no GitHub API call and no implicit clone: check the repositories out
+yourself (`actions/checkout`, `gh repo clone`), then scan the directory.
+
 ## Rules
 
 | Rule | Detects | Severity |
@@ -205,7 +244,7 @@ LLM-generated findings. Static analysis only; deterministic output; no network c
 ## Development
 
 ```bash
-python -m pytest -q     # 251 tests
+python -m pytest -q     # 265 tests
 ```
 
 See [ROADMAP.md](ROADMAP.md) for the next milestones.

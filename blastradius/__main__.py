@@ -1,12 +1,16 @@
-"""CLI: python -m blastradius scan <dir>"""
+"""CLI: python -m blastradius scan <dir> | org <dir>"""
 
 import argparse
 import json
+import sqlite3
 import sys
 from pathlib import Path
 
 from . import __version__
 from .changed import changed_files
+from .org import run_org
+from .orgreport import to_org_html, to_org_json, to_org_markdown
+from .orgstore import save_snapshot
 from .parse import build_model
 from .policy import Policy, apply_policy, filter_changed
 from .report import (finding_fingerprint, load_baseline, to_html, to_json,
@@ -144,6 +148,55 @@ def cmd_scan(args):
     return 1 if any(SEVERITY_RANK[f["severity"]] >= threshold for f in new_findings) else 0
 
 
+def cmd_org(args):
+    try:
+        report, scans = run_org(args.path, fail_on=args.fail_on,
+                                allow_errors=args.allow_errors)
+    except (OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "org.json").write_text(to_org_json(report), encoding="utf-8")
+    (out / "org.md").write_text(to_org_markdown(report), encoding="utf-8")
+    (out / "org.html").write_text(to_org_html(report), encoding="utf-8")
+
+    db = Path(args.db) if args.db else out / "org.db"
+    try:
+        snapshot_id = save_snapshot(db, report, scans)
+    except (OSError, sqlite3.Error) as exc:
+        print(f"error: snapshot store: {exc}", file=sys.stderr)
+        return 2
+
+    summary = report["summary"]
+    counts = summary["counts"]
+    if not args.quiet:
+        print(f"BlastRadius {__version__} - org {report['root']}")
+        print(f"  repos {summary['repos']} (scanned {summary['scanned']}, "
+              f"partial {summary['partial_repos']}, skipped {summary['skipped']}, "
+              f"errors {summary['errors']})")
+        print(f"  findings {summary['shown']} of {summary['findings_total']}  "
+              f"critical {counts['critical']}  high {counts['high']}  "
+              f"medium {counts['medium']}  low {counts['low']}")
+        org_counts = summary["org_counts"]
+        print(f"  cross-repo findings {summary['org_findings']}  "
+              f"critical {org_counts['critical']}  high {org_counts['high']}  "
+              f"medium {org_counts['medium']}")
+        print(f"  external endpoints {summary['stores']}  "
+              f"shared across repos {summary['shared_stores']}")
+        for finding in report["findings"]:
+            print(f"  {finding['rule']} {finding['severity']}: {finding['title']} "
+                  f"[{', '.join(finding['repos'])}]")
+        for item in report["errors"]:
+            print(f"  error: {item['repo']}: {item['error']}")
+        for item in report["partial"]:
+            print(f"  partial: {item['repo']}: {'; '.join(item['reasons'])}")
+        print(f"  snapshot {snapshot_id} -> {db}")
+        print(f"  wrote {out / 'org.json'}, {out / 'org.md'}, {out / 'org.html'}")
+    return summary["exit_code"]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="blastradius", description="Map what your AI agents can touch.")
     parser.add_argument("--version", action="version", version=f"blastradius {__version__}")
@@ -170,6 +223,20 @@ def main(argv=None):
                            "because the gate would rest on an incomplete scan)")
     scan.add_argument("--quiet", action="store_true")
     scan.set_defaults(func=cmd_scan)
+
+    org = sub.add_parser("org", help="scan every repository under a directory and "
+                                     "aggregate cross-repo blast radius")
+    org.add_argument("path")
+    org.add_argument("--out", default="org-out")
+    org.add_argument("--db", default=None,
+                     help="SQLite snapshot store (default: <out>/org.db)")
+    org.add_argument("--fail-on", choices=["none", "low", "medium", "high", "critical"],
+                     default="high")
+    org.add_argument("--allow-errors", action="store_true",
+                     help="aggregate repositories that failed or were partial "
+                          "instead of exiting 2")
+    org.add_argument("--quiet", action="store_true")
+    org.set_defaults(func=cmd_org)
     args = parser.parse_args(argv)
     return args.func(args)
 
