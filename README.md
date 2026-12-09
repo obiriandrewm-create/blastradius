@@ -39,7 +39,7 @@ python -m blastradius scan . --format html --out out
 Sample output:
 
 ```
-BlastRadius 0.9.1 - fixtures/vulnerable
+BlastRadius 0.9.2 - fixtures/vulnerable
   nodes 7  edges 11  findings 9 of 9
   critical 3  high 4  medium 2  low 0
   SEVERITY  RULE    FINDING                                              PATH
@@ -125,8 +125,13 @@ fingerprint. For a capped run, baseline against `out/findings.all.json`.
   initialized submodules, normalizes case on Windows, and excludes deletions. It
   is a report filter, not a diff of findings.
 - Input caps: 2 MB per file, 500 YAML documents per manifest, 2,000 manifests
-  per scan. Oversized compose/MCP files exit 2; oversized or extra manifests are
-  skipped with a warning. Deeply nested YAML/JSON exits 2 with one line.
+  per scan. Anything skipped or truncated makes the scan **partial**: the gate
+  would otherwise pass on input that was never read, so it exits `2` with
+  `error: partial scan: <reason>` — the same fail-closed rule as an oversized
+  compose file. `--allow-partial` scans what it can instead: the run reports
+  normally, and the skipped inputs are recorded in `summary.partial`, in the
+  SARIF `toolExecutionNotifications`, and in the HTML/Markdown headers. Deeply
+  nested YAML/JSON exits 2 with one line.
 
 ## Rules
 
@@ -180,7 +185,7 @@ steps:
 ```
 
 Findings appear in the repository's **Security → Code scanning** tab. Exit codes:
-`0` below threshold, `1` at or above, `2` bad input.
+`0` below threshold, `1` at or above, `2` bad input or a partial scan.
 
 ## Scope
 
@@ -197,7 +202,7 @@ LLM-generated findings. Static analysis only; deterministic output; no network c
 ## Development
 
 ```bash
-python -m pytest -q     # 231 tests
+python -m pytest -q     # 251 tests
 ```
 
 See [ROADMAP.md](ROADMAP.md) for the next milestones.

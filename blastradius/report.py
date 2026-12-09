@@ -1,5 +1,6 @@
 """JSON, Markdown and SARIF reports."""
 
+import functools
 import hashlib
 import json
 import os
@@ -86,6 +87,20 @@ def to_table(findings) -> str:
     return "\n".join(lines)
 
 
+@functools.lru_cache(maxsize=128)
+def _relative_artifact(name: str, root: str) -> str:
+    """Repo-relative artifact for a file, computed once per (file, root) (R5-16).
+
+    ``os.path.relpath`` is a surprising share of a large report's cost on
+    Windows (it normalizes case through the OS), and the fallback artifact has
+    only these two inputs, so every finding used to pay for it again.
+    """
+    try:
+        return os.path.relpath(name, root).replace("\\", "/")
+    except ValueError:
+        return name.replace("\\", "/")
+
+
 def _artifact(model, finding, root, nodes=None) -> str:
     path = finding.get("path") or []
     if path:
@@ -102,10 +117,7 @@ def _artifact(model, finding, root, nodes=None) -> str:
     files = model.get("files") or {}
     name = files.get("mcp") if ("servers." in evidence or "mcp:" in evidence) else files.get("compose")
     name = name or files.get("compose") or files.get("mcp") or files.get("k8s") or ""
-    try:
-        return os.path.relpath(name, root).replace("\\", "/")
-    except ValueError:
-        return name.replace("\\", "/")
+    return _relative_artifact(str(name), str(root))
 
 
 def artifact_for(model, finding, root, nodes=None) -> str:
@@ -154,12 +166,20 @@ def to_sarif(model, findings, root, meta=None):
         })
 
     invocation = {"executionSuccessful": True}
+    notifications = []
     if meta and meta.get("truncated"):
-        invocation["toolExecutionNotifications"] = [{
+        notifications.append({
             "level": "warning",
             "message": {"text": f"{meta['truncated']} findings omitted by the output cap; "
                                 f"see findings.all.json for the full list."},
-        }]
+        })
+    for reason in (meta or {}).get("partial") or []:
+        notifications.append({
+            "level": "warning",
+            "message": {"text": f"partial scan: {reason}; findings may be incomplete."},
+        })
+    if notifications:
+        invocation["toolExecutionNotifications"] = notifications
     run = {
         "tool": {"driver": {
             "name": "BlastRadius",
@@ -298,6 +318,10 @@ def to_html(model, findings, root, meta=None) -> str:
                 f'{meta.get("findings_total", 0)} · Suppressed {meta.get("suppressed", 0)}'
                 f' · Ignored {meta.get("ignored", 0)}'
                 f' · Omitted by cap {meta.get("truncated", 0)}</p>')
+        if meta.get("partial"):
+            note += ('\n  <p class="muted">Partial scan: '
+                     + html.escape("; ".join(meta["partial"]))
+                     + ' · coverage is incomplete</p>')
     empty = '<p class="muted">No findings.</p>' if not cards else ""
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -396,6 +420,9 @@ def to_markdown(model, findings, root, meta=None):
                   f"Suppressed by policy: {meta.get('suppressed', 0)}. "
                   f"Ignored by path: {meta.get('ignored', 0)}. "
                   f"Omitted by output cap: {meta.get('truncated', 0)}.", ""]
+        if meta.get("partial"):
+            lines += [f"**Partial scan:** {'; '.join(meta['partial'])}. "
+                      "Coverage is incomplete.", ""]
     lines += [
         "## Findings",
         "",

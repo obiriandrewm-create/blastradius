@@ -27,6 +27,12 @@ def changed_files(root, ref):
     non-ignored files; deletions are excluded. Submodules are not recursed into
     and produce an explicit warning so a silent gap is impossible.
     """
+    # A ref is a revision, never an option: `--changed-since=--output=file`
+    # would otherwise make git write that file and exit 0 (R5-17).
+    if not isinstance(ref, str) or not ref:
+        raise ValueError("--changed-since requires a git ref")
+    if ref.startswith("-"):
+        raise ValueError(f"--changed-since ref must not start with '-': {ref}")
     diff = _git(root, "-c", "core.quotePath=false", "diff", "--name-only",
                 "--relative", "--diff-filter=ACMR", "-z", ref)
     paths = {path for path in diff.split("\0") if path}

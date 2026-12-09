@@ -47,6 +47,7 @@ Small, shippable milestones. Each line is sized to be one issue and one commit.
 - [x] 0.8.1: glob dialect, suppression precision, policy provenance, cap protects gating findings
 - [x] Phase 1: BFS-tree reachability, indexed evidence, `--changed-since`, input caps
 - [x] 0.9.1: changed-since hardening (subdir, untracked, unicode, submodules), deep-nesting exit 2, edge-index hoist
+- [x] 0.9.2: alias-bomb scalar validation (R5-13), partial scan exits 2 (`--allow-partial`, R5-14), linear cap selection (R5-15), cached fallback artifact (R5-16), ref can no longer be a git option (R5-17)
 - [ ] Content-hash parse cache (deferred: parsing is under 2s on 1,500 services)
 - [ ] Phase 2: GitHub org scan + cross-repo store
 

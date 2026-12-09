@@ -132,3 +132,61 @@ now runs as plain tests.
 | R5-11 | nit | `changed {ref, files}` is recorded in `report.json` and SARIF properties. | `test_changed_meta_is_recorded` |
 | R5-12 | nit | README sample shows `findings 9 of 9`. | README comparison |
 
+## Review #5 addendum fixes (0.9.2)
+
+All five open findings in [REVIEW-5-ADDENDUM.md](REVIEW-5-ADDENDUM.md) are addressed.
+`tests/test_review5_addendum.py` runs as plain tests: the addendum's `strict=False`
+xfails are gone, so a regression fails the suite instead of silently XPASSing.
+
+| ID | Sev | Fix | Test |
+|---|---|---|---|
+| R5-13 | major | Every field the parser stringifies is validated as a scalar first — compose `image`, `container_name`, env values, port entries (and every value of a long-form port mapping), `depends_on`; k8s `kind`, `metadata.name/namespace`, container `image`, `env[].name/value`, `secretKeyRef.name`, `hostIP`, `hostPort`, `externalIPs`, Service `type`, the agent annotation; MCP `command`, `args`, `url`, env/headers. A container value raises `ValueError` → exit 2, and nothing ever formats the aliased object. | `test_a_493_byte_alias_bomb_is_rejected_not_expanded` (6 sinks), `test_a_scalar_field_still_accepts_a_scalar` |
+| R5-14 | major | A skipped or truncated input (manifest cap, document cap, oversized manifest) is recorded as `model["partial"]` and exits 2 with `error: partial scan: <reason>`; `--allow-partial` scans what it can and records `summary.partial`, a SARIF `toolExecutionNotifications` entry and a line in the HTML/Markdown headers. Boundaries are unchanged: 2,000,000 B, 500 documents, 2,000 manifests. | `test_501_documents_are_a_partial_scan`, `test_2001_manifests_are_a_partial_scan`, `test_oversized_manifest_is_a_partial_scan`, `test_the_partial_scan_is_named_on_stderr`, `test_allow_partial_records_meta_and_a_sarif_notification`, `test_the_caps_keep_their_exact_boundaries` |
+| R5-15 | major | Cap selection compares against `{id(item) for item in protected}` instead of scanning the list per finding. | `test_cap_selection_is_not_quadratic` |
+| R5-16 | minor | The fallback artifact is cached per (file, root) with `functools.lru_cache` instead of calling `os.path.relpath` per finding. | `test_the_fallback_artifact_is_computed_once_per_file` |
+| R5-17 | nit | `changed_files` rejects a ref that starts with `-` before it reaches git. | `test_ref_cannot_become_a_git_option` |
+
+Boundary kept deliberately: a manifest that is *unparsable* (bad UTF-8, YAML error) is
+still a warning-only skip, per R5-8. R5-14 is about input that was **too large to
+analyse** — the same condition that is already fatal for compose — not about files the
+parser rejects outright.
+
+R5-18 (README: `fetch-depth: 0` for `--changed-since`) is documentation-only and not part
+of this change.
+
+### Re-run of the addendum's measurements (0.9.2)
+
+This host: Windows 11, AMD64, Python 3.12.16, PyYAML 6.0.4. The 0.9.1 column was
+re-measured on `main` @ `0d7347d` so both sides ran on the same machine.
+
+| Measurement | 0.9.1 (pre-fix) | 0.9.2 |
+|---|---|---|
+| R5-13: 493 B compose, alias depth 6 in `environment` | 11.8 s, **52,222,220**-char value | 0.02 s, `error: docker-compose.yml: service 'pg'.environment.BOMB must be a scalar, not a list` |
+| R5-13: 431 B, depth 5, `environment` | 1.03 s, 5,222,220-char value | 0.02 s, exit 2 |
+| R5-13: 388 B, depth 5, `image` | 0.37 s, 5,222,220-char value | 0.01 s, exit 2 |
+| R5-13: 414 B, depth 5, `ports` | 0.35 s, 5,222,220-char value | 0.02 s, exit 2 |
+| R5-14: 500 documents, gating one last | exit 1 | exit 1 |
+| R5-14: 501 documents, gating one last | **exit 0**, stdout warning | **exit 2** `error: partial scan: m.yaml: only the first 500 documents scanned` |
+| R5-14: same, `--allow-partial` | n/a (flag unknown → exit 2) | exit 0, published as a partial scan (`summary.partial`, SARIF notification) |
+| R5-14: 2,000 manifests, gating one last | exit 1 | exit 1 |
+| R5-14: 2,001 manifests, gating one last | **exit 0**, stdout warning | **exit 2** `error: partial scan: only the first 2000 manifests scanned (2001 found)` |
+| R5-14: oversized manifest (> 2 MB) with the gating finding | **exit 0**, stdout warning | **exit 2** `error: partial scan: pg.yaml: skipped (larger than 2000000 bytes)` |
+| R5-14: oversized compose (> 2 MB) | exit 2 | exit 2 (unchanged) |
+| R5-15: cap selection, 10,000 protected findings | 11.7 s | 0.37 s |
+| R5-15: cap selection, 20,000 protected findings | 48.3 s | 0.68 s |
+| R5-15: cap selection, 40,000 protected findings | 184.5 s | 1.29 s |
+| R5-15: end-to-end, 40 agents × 500 datastores, default | 2.0–3.0 s | 1.7–3.5 s |
+| R5-15: end-to-end, same model, `--no-group` | 48.4–76.4 s | 15.5–17.5 s |
+| R5-16: `os.path.relpath` calls over 100,000 findings | 100,000 calls, 7.4 s | **1** call, 2.4 s |
+
+The 0.9.1 numbers reproduce the addendum on this host (11.8 s vs its 11.69 s; 11.7 s vs
+its 9.5 s at 10k; 184.5 s vs its 160 s at 40k). What is left of `--no-group` is report
+rendering, not policy: `cProfile` over that run puts 69 of 82 profiled seconds in
+`json.dumps` of 20,080 findings across six artifacts, with `apply_policy` at 1.7 s.
+
+```bash
+python -m pytest -q          # 251 passed
+python -m blastradius scan fixtures/vulnerable   # exit 1
+python -m blastradius scan fixtures/safe         # exit 0
+```
+

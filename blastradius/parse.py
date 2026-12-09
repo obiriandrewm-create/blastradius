@@ -31,6 +31,27 @@ MAX_FILE_BYTES = 2_000_000
 MAX_DOCS = 500
 MAX_MANIFESTS = 2000
 
+SCALAR_TYPES = (str, int, float, bool)
+
+
+def _scalar(value, where: str):
+    """Require a scalar for a field the parser stringifies (R5-13).
+
+    PyYAML aliases share objects, so ``str()`` of an aliased list is
+    exponential in the alias depth while the file stays tiny. Every scalar
+    field goes through here first, so a container is rejected instead of
+    formatted; the message names the type, never the value.
+    """
+    if value is None or isinstance(value, SCALAR_TYPES):
+        return value
+    raise ValueError(f"{where} must be a scalar, not a {type(value).__name__}")
+
+
+def _text(value, where: str) -> str:
+    """String form of an optional scalar field; ``None`` becomes ``""``."""
+    value = _scalar(value, where)
+    return "" if value is None else str(value)
+
 
 def _read_text(path: Path) -> str:
     if path.stat().st_size > MAX_FILE_BYTES:
@@ -49,9 +70,14 @@ def find_file(root: Path, names):
     return None
 
 
-def normalize_env(env) -> dict:
+def normalize_env(env, where="environment") -> dict:
+    """Environment mapping/list normalized to ``str -> str``.
+
+    Values must be scalars, so a container value is rejected before it can be
+    stringified (R5-13).
+    """
     if isinstance(env, dict):
-        return {str(k): "" if v is None else str(v) for k, v in env.items()}
+        return {str(key): _text(value, f"{where}.{key}") for key, value in env.items()}
     out = {}
     for item in env or []:
         if isinstance(item, str):
@@ -92,6 +118,15 @@ def load_compose(path: Path) -> dict:
         ports = svc.get("ports") or []
         if not isinstance(ports, list):
             raise ValueError(f"{path.name}: service '{name}'.ports must be a list")
+        for index, entry in enumerate(ports):
+            where = f"{path.name}: service '{name}'.ports[{index}]"
+            if isinstance(entry, dict):
+                # port_bindings formats the whole mapping, so every value the
+                # mapping holds has to be a scalar (R5-13).
+                for key, value in entry.items():
+                    _scalar(value, f"{where}.{key}")
+            else:
+                _scalar(entry, where)
         volumes = svc.get("volumes") or []
         if not isinstance(volumes, list):
             raise ValueError(f"{path.name}: service '{name}'.volumes must be a list")
@@ -105,16 +140,19 @@ def load_compose(path: Path) -> dict:
             raise ValueError(
                 f"{path.name}: service '{name}'.environment must be a mapping or a list"
             )
+        depends = [_text(dep, f"{path.name}: service '{name}'.depends_on")
+                   for dep in depends]
         network_mode = svc.get("network_mode")
         if network_mode is not None and not isinstance(network_mode, str):
             raise ValueError(f"{path.name}: service '{name}'.network_mode must be a string")
 
         out[name] = {
-            "image": str(svc.get("image") or ""),
-            "container_name": str(svc.get("container_name") or ""),
+            "image": _text(svc.get("image"), f"{path.name}: service '{name}'.image"),
+            "container_name": _text(svc.get("container_name"),
+                                    f"{path.name}: service '{name}'.container_name"),
             "network_mode": str(network_mode or ""),
             "ports": ports,
-            "env": normalize_env(env_raw),
+            "env": normalize_env(env_raw, f"{path.name}: service '{name}'.environment"),
             "depends_on": depends,
             "networks": networks,
             "volumes": volumes,
@@ -138,11 +176,13 @@ def load_mcp(path: Path) -> dict:
         if not isinstance(cfg, dict):
             raise ValueError(f"{path.name}: server '{name}' must be an object")
         out[name] = {
-            "command": str(cfg.get("command") or ""),
-            "args": [str(a) for a in (cfg.get("args") or [])],
-            "url": str(cfg.get("url") or ""),
-            "env": normalize_env(cfg.get("env")),
-            "headers": normalize_env(cfg.get("headers")),
+            "command": _text(cfg.get("command"), f"{path.name}: server '{name}'.command"),
+            "args": [_text(arg, f"{path.name}: server '{name}'.args[{index}]")
+                     for index, arg in enumerate(cfg.get("args") or [])],
+            "url": _text(cfg.get("url"), f"{path.name}: server '{name}'.url"),
+            "env": normalize_env(cfg.get("env"), f"{path.name}: server '{name}'.env"),
+            "headers": normalize_env(cfg.get("headers"),
+                                     f"{path.name}: server '{name}'.headers"),
             "tools": list(cfg.get("tools") or []),
         }
     return out
@@ -288,8 +328,13 @@ def _pod_spec(doc: dict, path: Path) -> dict:
 
 
 def load_k8s(root: Path) -> dict:
-    """Read Kubernetes manifests: workloads, Services, Secrets."""
-    services, agents, secrets, warnings = {}, {}, {}, []
+    """Read Kubernetes manifests: workloads, Services, Secrets.
+
+    A skipped or truncated input is recorded in ``partial``: the caller has to
+    treat the scan as incomplete, because a gating finding can live in the part
+    that was not read (R5-14).
+    """
+    services, agents, secrets, warnings, partial = {}, {}, {}, [], []
     aliases = {}
     files = _manifest_files(root)
     workloads = []
@@ -297,13 +342,16 @@ def load_k8s(root: Path) -> dict:
     ignored = set()
 
     if len(files) > MAX_MANIFESTS:
-        warnings.append(f"only the first {MAX_MANIFESTS} manifests scanned "
-                        f"({len(files)} found)")
+        reason = f"only the first {MAX_MANIFESTS} manifests scanned ({len(files)} found)"
+        partial.append(reason)
+        warnings.append(f"partial scan: {reason}")
         files = files[:MAX_MANIFESTS]
 
     for path in files:
         if path.stat().st_size > MAX_FILE_BYTES:
-            warnings.append(f"{path.name}: skipped (larger than {MAX_FILE_BYTES} bytes)")
+            reason = f"{path.name}: skipped (larger than {MAX_FILE_BYTES} bytes)"
+            partial.append(reason)
+            warnings.append(f"partial scan: {reason}")
             continue
         try:
             docs = list(islice(yaml.safe_load_all(_read_text(path)), MAX_DOCS + 1))
@@ -311,7 +359,9 @@ def load_k8s(root: Path) -> dict:
             warnings.append(f"{path.name}: unreadable ({exc.__class__.__name__})")
             continue
         if len(docs) > MAX_DOCS:
-            warnings.append(f"{path.name}: only the first {MAX_DOCS} documents scanned")
+            reason = f"{path.name}: only the first {MAX_DOCS} documents scanned"
+            partial.append(reason)
+            warnings.append(f"partial scan: {reason}")
             docs = docs[:MAX_DOCS]
         for doc in docs:
             if not isinstance(doc, dict):
@@ -319,9 +369,10 @@ def load_k8s(root: Path) -> dict:
             kind = doc.get("kind")
             if not kind:
                 continue
+            kind = _text(kind, f"{path.name}: kind")
             meta = _mapping(doc.get("metadata"), path, "metadata")
-            name = str(meta.get("name") or "")
-            namespace = str(meta.get("namespace") or "")
+            name = _text(meta.get("name"), f"{path.name}: metadata.name")
+            namespace = _text(meta.get("namespace"), f"{path.name}: metadata.namespace")
             if namespace == "default":
                 namespace = ""
             if not name:
@@ -331,7 +382,7 @@ def load_k8s(root: Path) -> dict:
             if kind == "Secret":
                 data = _mapping(doc.get("data"), path, f"Secret {key}.data")
                 string_data = _mapping(doc.get("stringData"), path, f"Secret {key}.stringData")
-                keys = list(data.keys()) + list(string_data.keys())
+                keys = [str(item) for item in list(data.keys()) + list(string_data.keys())]
                 write = any(WRITE_HINT.search(item) for item in keys) or bool(WRITE_HINT.search(name))
                 secrets[key] = "write" if write else "read"
 
@@ -349,17 +400,18 @@ def load_k8s(root: Path) -> dict:
                         if not isinstance(item, dict):
                             continue
                         if "value" in item:
-                            env[str(item.get("name") or "")] = str(item.get("value") or "")
+                            env[_text(item.get("name"), f"{path.name}: {key}.env[].name")] = _text(
+                                item.get("value"), f"{path.name}: {key}.env[].value")
                         value_from = _mapping(item.get("valueFrom"), path, f"{key}.env.valueFrom")
                         ref = _mapping(value_from.get("secretKeyRef"), path,
                                        f"{key}.env.secretKeyRef")
                         if ref.get("name"):
-                            refs.append(str(ref["name"]))
+                            refs.append(_text(ref["name"], f"{path.name}: {key}.env.secretKeyRef.name"))
                     for item in _list(container.get("envFrom"), path, f"{key}.envFrom"):
                         ref = _mapping((item or {}).get("secretRef"), path,
                                        f"{key}.envFrom.secretRef")
                         if ref.get("name"):
-                            refs.append(str(ref["name"]))
+                            refs.append(_text(ref["name"], f"{path.name}: {key}.envFrom.secretRef.name"))
                 privileged = any(
                     _mapping(c.get("securityContext"), path, f"{key}.securityContext")
                     .get("privileged") is True
@@ -367,14 +419,16 @@ def load_k8s(root: Path) -> dict:
                 )
                 ports = []
                 for container in containers + init_containers:
-                    for port in _list(container.get("ports"), path, f"{key}.ports"):
+                    for index, port in enumerate(_list(container.get("ports"), path, f"{key}.ports")):
                         if not isinstance(port, dict) or not port.get("hostPort"):
                             continue
-                        host_ip = str(port.get("hostIP") or "")
+                        where = f"{path.name}: {key}.ports[{index}]"
+                        host_ip = _text(port.get("hostIP"), f"{where}.hostIP")
+                        published = _scalar(port.get("hostPort"), f"{where}.hostPort")
                         ports.append({
                             "host_ip": host_ip,
-                            "published": port.get("hostPort"),
-                            "raw": f"hostPort={port.get('hostPort')} hostIP={host_ip or '0.0.0.0'}",
+                            "published": published,
+                            "raw": f"hostPort={published} hostIP={host_ip or '0.0.0.0'}",
                         })
                 labels = _mapping(meta.get("labels"), path, f"{key}.metadata.labels")
                 annotations = _mapping(meta.get("annotations"), path, f"{key}.metadata.annotations")
@@ -385,7 +439,9 @@ def load_k8s(root: Path) -> dict:
                     "name": name,
                     "namespace": namespace,
                     "source": source,
-                    "image": str(containers[0].get("image") or "") if containers else "",
+                    "image": (_text(containers[0].get("image"),
+                                    f"{path.name}: {key}.containers[0].image")
+                              if containers else ""),
                     "container_name": "",
                     "network_mode": "host" if spec.get("hostNetwork") is True else "",
                     "ports": ports,
@@ -399,7 +455,8 @@ def load_k8s(root: Path) -> dict:
                     "exposed": False,
                     "exposure_evidence": "",
                 }
-                if str(annotations.get("blastradius.io/agent", "")).lower() == "true":
+                if _text(annotations.get("blastradius.io/agent", ""),
+                         f"{path.name}: {key}.metadata.annotations").lower() == "true":
                     agents[key] = {
                         "command": "", "args": [], "url": "", "env": env, "headers": {},
                         "tools": [], "secret_refs": entry["secret_refs"],
@@ -423,10 +480,10 @@ def load_k8s(root: Path) -> dict:
 
     for path, doc, key, name in k8s_services:
         spec = _mapping(doc.get("spec"), path, f"Service {key}.spec")
-        service_type = str(spec.get("type") or "ClusterIP")
+        service_type = _text(spec.get("type"), f"{path.name}: Service {key}.spec.type") or "ClusterIP"
         selector = _mapping(spec.get("selector"), path, f"Service {key}.selector")
-        external_ips = [str(ip) for ip in
-                        _list(spec.get("externalIPs"), path, f"Service {key}.externalIPs")]
+        external_ips = [_text(ip, f"{path.name}: Service {key}.spec.externalIPs")
+                        for ip in _list(spec.get("externalIPs"), path, f"Service {key}.externalIPs")]
         exposed = service_type in ("NodePort", "LoadBalancer") or bool(external_ips)
         for workload_key, labels, entry in workloads:
             if selector and all(labels.get(k) == v for k, v in selector.items()):
@@ -439,7 +496,7 @@ def load_k8s(root: Path) -> dict:
                     entry["exposure_evidence"] = f"k8s: Service {key} {detail}"
 
     return {"services": services, "agents": agents, "secrets": secrets,
-            "aliases": aliases, "warnings": warnings}
+            "aliases": aliases, "warnings": warnings, "partial": partial}
 
 
 def build_model(root) -> dict:
@@ -615,6 +672,7 @@ def build_model(root) -> dict:
         "assets": _dedupe_assets(assets),
         "hosts": host_map,
         "warnings": warnings,
+        "partial": list(dict.fromkeys(k8s.get("partial") or [])),
         "files": {"compose": str(compose_path) if compose_path else None,
                   "mcp": str(mcp_path) if mcp_path else None,
                   "k8s": k8s_file},

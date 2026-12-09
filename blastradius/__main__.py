@@ -21,6 +21,13 @@ def _positive(value):
     return number
 
 
+def _partial_error(reasons) -> str:
+    shown = "; ".join(reasons[:3])
+    if len(reasons) > 3:
+        shown += f"; and {len(reasons) - 3} more"
+    return f"error: partial scan: {shown}"
+
+
 def cmd_scan(args):
     root = Path(args.path)
     try:
@@ -28,6 +35,13 @@ def cmd_scan(args):
         policy = Policy.load(root, args.config)
     except (FileNotFoundError, ValueError, json.JSONDecodeError, RecursionError) as exc:
         print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    # A skipped or truncated input means the gate cannot be trusted: the
+    # finding that would have failed the job may be in the part never read.
+    partial = list(model.get("partial") or [])
+    if partial and not args.allow_partial:
+        print(_partial_error(partial), file=sys.stderr)
         return 2
 
     if args.no_group:
@@ -65,6 +79,7 @@ def cmd_scan(args):
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     meta = result.meta()
+    meta["partial"] = partial
     written = []
     if args.format in ("all", "sarif"):
         (out / "results.sarif").write_text(
@@ -150,6 +165,9 @@ def main(argv=None):
                       help="cap findings written to reports (default 1000; gating is unaffected)")
     scan.add_argument("--changed-since", default=None,
                       help="report only findings that touch files changed against this git ref")
+    scan.add_argument("--allow-partial", action="store_true",
+                      help="continue when an input is skipped or truncated (default: exit 2, "
+                           "because the gate would rest on an incomplete scan)")
     scan.add_argument("--quiet", action="store_true")
     scan.set_defaults(func=cmd_scan)
     args = parser.parse_args(argv)

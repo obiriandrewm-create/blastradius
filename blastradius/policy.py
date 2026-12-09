@@ -403,7 +403,8 @@ def apply_policy(model, findings, root, policy=None, fail_on=None, changed=None)
                   if SEVERITY_RANK.get(item["severity"], 0) >= threshold]
                  if threshold else [])
     slots = max(0, policy.max_findings - len(protected))
-    tail = [item for item in kept if item not in protected][:slots]
+    protected_ids = {id(item) for item in protected}
+    tail = [item for item in kept if id(item) not in protected_ids][:slots]
     shown_ids = {id(item) for item in protected + tail}
     shown = [item for item in kept if id(item) in shown_ids]
 
