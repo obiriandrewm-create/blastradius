@@ -202,6 +202,14 @@ def test_oversized_manifest_is_a_partial_scan(tmp_path):
     assert scan(tmp_path)[0] == 2
 
 
+def test_unparsable_manifest_is_a_partial_scan(tmp_path):
+    (tmp_path / "docker-compose.yml").write_text(GATING)
+    (tmp_path / "pg.yaml").write_bytes(b"kind: Deployment\nmetadata: {name: caf\xe9}\n")
+    assert scan(tmp_path)[0] == 2
+    assert scan(tmp_path, extra=("--allow-partial",))[0] == 1
+    assert report_json(tmp_path)["summary"]["partial"]
+
+
 def test_the_partial_scan_is_named_on_stderr(tmp_path, capsys):
     (tmp_path / "docker-compose.yml").write_text(COMPOSE)
     (tmp_path / "m.yaml").write_text(_docs(*([FILLER.format(i=i) for i in range(501)])))

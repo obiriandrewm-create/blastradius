@@ -141,15 +141,15 @@ xfails are gone, so a regression fails the suite instead of silently XPASSing.
 | ID | Sev | Fix | Test |
 |---|---|---|---|
 | R5-13 | major | Every field the parser stringifies is validated as a scalar first — compose `image`, `container_name`, env values, port entries (and every value of a long-form port mapping), `depends_on`; k8s `kind`, `metadata.name/namespace`, container `image`, `env[].name/value`, `secretKeyRef.name`, `hostIP`, `hostPort`, `externalIPs`, Service `type`, the agent annotation; MCP `command`, `args`, `url`, env/headers. A container value raises `ValueError` → exit 2, and nothing ever formats the aliased object. | `test_a_493_byte_alias_bomb_is_rejected_not_expanded` (6 sinks), `test_a_scalar_field_still_accepts_a_scalar` |
-| R5-14 | major | A skipped or truncated input (manifest cap, document cap, oversized manifest) is recorded as `model["partial"]` and exits 2 with `error: partial scan: <reason>`; `--allow-partial` scans what it can and records `summary.partial`, a SARIF `toolExecutionNotifications` entry and a line in the HTML/Markdown headers. Boundaries are unchanged: 2,000,000 B, 500 documents, 2,000 manifests. | `test_501_documents_are_a_partial_scan`, `test_2001_manifests_are_a_partial_scan`, `test_oversized_manifest_is_a_partial_scan`, `test_the_partial_scan_is_named_on_stderr`, `test_allow_partial_records_meta_and_a_sarif_notification`, `test_the_caps_keep_their_exact_boundaries` |
+| R5-14 | major | A skipped or truncated input (manifest cap, document cap, oversized manifest, unparsable manifest) is recorded as `model["partial"]` and exits 2 with `error: partial scan: <reason>`; `--allow-partial` scans what it can and records `summary.partial`, a SARIF `toolExecutionNotifications` entry and a line in the HTML/Markdown headers. Boundaries are unchanged: 2,000,000 B, 500 documents, 2,000 manifests. | `test_501_documents_are_a_partial_scan`, `test_2001_manifests_are_a_partial_scan`, `test_oversized_manifest_is_a_partial_scan`, `test_unparsable_manifest_is_a_partial_scan`, `test_the_partial_scan_is_named_on_stderr`, `test_allow_partial_records_meta_and_a_sarif_notification`, `test_the_caps_keep_their_exact_boundaries` |
 | R5-15 | major | Cap selection compares against `{id(item) for item in protected}` instead of scanning the list per finding. | `test_cap_selection_is_not_quadratic` |
 | R5-16 | minor | The fallback artifact is cached per (file, root) with `functools.lru_cache` instead of calling `os.path.relpath` per finding. | `test_the_fallback_artifact_is_computed_once_per_file` |
 | R5-17 | nit | `changed_files` rejects a ref that starts with `-` before it reaches git. | `test_ref_cannot_become_a_git_option` |
 
 Boundary kept deliberately: a manifest that is *unparsable* (bad UTF-8, YAML error) is
-still a warning-only skip, per R5-8. R5-14 is about input that was **too large to
-analyse** — the same condition that is already fatal for compose — not about files the
-parser rejects outright.
+still skipped with a warning rather than aborting the whole scan (R5-8), but it also
+counts as partial: the default gate exits `2`, and `--allow-partial` continues with the
+skip recorded. A corrupt manifest must not be able to hide a gating finding.
 
 R5-18 (README: `fetch-depth: 0` for `--changed-since`) is documentation-only and not part
 of this change.

@@ -119,11 +119,14 @@ fingerprint. For a capped run, baseline against `out/findings.all.json`.
 
 - Reachability is computed once per agent and shortest paths come from that BFS
   tree. Measured: 12,000 agent/datastore pairs on 1,341 nodes in ~2.7s; 100,000
-  pairs on 1,501 nodes in ~6s with a 4.6 MB output.
+  pairs on 1,501 nodes in ~10s with a 4.6 MB grouped output (`--no-group` writes
+  every finding, so expect tens of MB).
 - `--changed-since origin/main` reports only findings that touch a file changed
   against that git ref. It includes modified and untracked files, recurses into
   initialized submodules, normalizes case on Windows, and excludes deletions. It
-  is a report filter, not a diff of findings.
+  is a report filter, not a diff of findings. In CI, `actions/checkout` defaults
+  to a depth-1 PR merge ref where `origin/main` does not exist: fetch the base
+  (`fetch-depth: 0`) and pass `github.event.pull_request.base.sha`.
 - Input caps: 2 MB per file, 500 YAML documents per manifest, 2,000 manifests
   per scan. Anything skipped or truncated makes the scan **partial**: the gate
   would otherwise pass on input that was never read, so it exits `2` with

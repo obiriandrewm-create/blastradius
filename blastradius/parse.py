@@ -356,7 +356,9 @@ def load_k8s(root: Path) -> dict:
         try:
             docs = list(islice(yaml.safe_load_all(_read_text(path)), MAX_DOCS + 1))
         except (yaml.YAMLError, OSError, RecursionError, ValueError) as exc:
-            warnings.append(f"{path.name}: unreadable ({exc.__class__.__name__})")
+            reason = f"{path.name}: unreadable ({exc.__class__.__name__})"
+            partial.append(reason)
+            warnings.append(f"partial scan: {reason}")
             continue
         if len(docs) > MAX_DOCS:
             reason = f"{path.name}: only the first {MAX_DOCS} documents scanned"
